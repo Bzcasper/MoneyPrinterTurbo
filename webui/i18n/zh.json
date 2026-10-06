@@ -636,6 +636,19 @@
     "Trace API Requests": "记录 API 请求参数",
     "Trace API Requests Help": "独立于日志等级，默认关闭。记录脱敏参数、状态和耗时；提示词可能可见。音视频和响应正文不记录。排查结束后请关闭。",
     "Apply Logging Settings": "应用日志设置",
-    "Logging Settings Applied": "日志设置已在当前服务生效。"
+    "Logging Settings Applied": "日志设置已在当前服务生效。",
+    "Type Beat Settings": "Type Beat 设置",
+    "Beat-Length Mode": "使用节拍完整时长",
+    "Beat-Length Mode Help": "将上传的自定义节拍作为主音轨，并以其时长决定视频长度。",
+    "Beat-Synced Cuts": "跟随节拍切镜",
+    "Noir Visual Effects": "黑色电影效果：闪烁、颗粒、暗角",
+    "Show Beat Cards": "显示 BPM、调性和授权提示卡",
+    "Beat Title": "节拍标题",
+    "Beat BPM": "节拍 BPM",
+    "Beat BPM Help": "开启节拍切镜时，零表示自动检测 BPM。",
+    "Beat Key": "节拍调性",
+    "Beat Genre": "节拍风格",
+    "Beat Lease URL": "节拍授权链接",
+    "Beat Publishing Metadata": "节拍标题、简介和标签"
   }
 }

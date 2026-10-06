@@ -636,6 +636,19 @@
     "Trace API Requests": "Trace API request parameters",
     "Trace API Requests Help": "Independent of log level and off by default. Records redacted parameters, status and timing. Prompts may be visible. Media and response bodies are omitted. Turn off after troubleshooting.",
     "Apply Logging Settings": "Apply logging settings",
-    "Logging Settings Applied": "Logging settings applied to this service."
+    "Logging Settings Applied": "Logging settings applied to this service.",
+    "Type Beat Settings": "Type Beat Settings",
+    "Beat-Length Mode": "Use Full Beat Length",
+    "Beat-Length Mode Help": "Use the uploaded custom beat as the main audio and video duration.",
+    "Beat-Synced Cuts": "Beat-Synced Cuts",
+    "Noir Visual Effects": "Noir Effects: Flicker, Grain, Vignette",
+    "Show Beat Cards": "Show BPM, Key and Lease Cards",
+    "Beat Title": "Beat Title",
+    "Beat BPM": "Beat BPM",
+    "Beat BPM Help": "Zero detects BPM automatically when beat-synced cuts are enabled.",
+    "Beat Key": "Beat Key",
+    "Beat Genre": "Beat Genre",
+    "Beat Lease URL": "Beat Lease URL",
+    "Beat Publishing Metadata": "Beat Title, Description and Tags"
   }
 }
