@@ -1101,8 +1101,9 @@ def generate_final_videos(
     audio_file,
     subtitle_path,
     audio_duration,
+    *,
+    partial_results: dict | None = None,
     step_durations: list[float] | None = None,
-    *, partial_results: dict | None = None,
 ):
     """Record completed outputs even if a later clip raises before returning."""
     final_video_paths = []
