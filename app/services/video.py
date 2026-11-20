@@ -731,10 +731,10 @@ def _sanitize_image_file(image_path: str) -> str:
                 # Strip metadata after applying the camera's orientation.
                 # Palette transparency belongs to pixels, not removable metadata.
                 mode = "RGBA" if "A" in upright.getbands() or "transparency" in upright.info else "RGB"
-                if upright.mode in {"I;16", "I;16B", "I;16L"}:
-                    # 16-bit grayscale samples span0..65535; an RGB cast either
+                if upright.mode == "I;16":
+                    # PNG grayscale samples span0..65535; an RGB cast either
                     # clips them to white or wraps when MoviePy encodes them.
-                    with upright.convert("I").point(lambda value: value / 257 + 0.5) as byte_range:
+                    with upright.point(lambda value: value / 257 + 0.5) as byte_range:
                         cleaned_image = byte_range.convert(mode)
                 else:
                     cleaned_image = upright.convert(mode)
@@ -775,7 +775,7 @@ def _open_image_clip_with_fallback(image_path: str):
     except Exception:
         orientation = 1
         image_mode = None
-    if orientation in range(2, 9) or image_mode in {"CMYK", "LA", "1", "I;16", "I;16B", "I;16L"}:
+    if orientation in range(2, 9) or image_mode in {"CMYK", "LA", "1", "I;16"}:
         sanitized_path = _sanitize_image_file(image_path)
         return ImageClip(sanitized_path), sanitized_path
 
@@ -2061,18 +2061,117 @@ def render_image_zoom_video(
     """
     将单张图片渲染为静止或缓慢放大的 mp4 片段，返回输出文件路径。
 
-    local 素材预处理和 OpenAI 兼容文生图素材共用这段"图片 → 片段"渲染
-    逻辑：默认保留每秒约 3% 的动态放大，静止模式只固定播放时长。
-    此设置与片段转场独立。渲染异常由调用方按各自素材源的失败约定处理。
+    MoviePy 的 ``resized(lambda t: ...)`` 每一帧都用 PIL 按浮点倍数重采样，
+    帧间取整误差表现为肉眼可见的抖动。zoompan 在滤镜内按子像素精度推进，
+    运动完全平滑。滤镜参数遵循 ffmpeg-skill 的 insert.py 做法：先把静帧
+    放大到输出尺寸的 ``upscale`` 倍再取窗口，保证放大末端仍有真实像素；
+    缩放速率与旧实现一致（每秒约 3%，5 秒片段终点 1.15 倍）。
+    """
+    fps = 30
+    duration = (
+        max(float(clip_duration), 1 / fps) if clip_index is not None
+        else max(int(clip_duration), 1)
+    )
+    if not math.isfinite(duration):
+        raise ValueError("image clip duration must be finite")
+    frames = max(1, math.ceil(duration * fps) if clip_index is not None else round(duration * fps))
+    amount = 1.12 if clip_index is not None else 1 + duration * 0.03
+    step = (amount - 1) / frames
+    out_w, out_h = _probe_image_size(image_path)
+    upscale = max(2, math.ceil(amount))
+    big_w, big_h = out_w * upscale, out_h * upscale
+    zexpr = f"if(eq(on,0),1,min(zoom+{step:.8f},{amount:g}))"
+    xexpr = "iw/2-(iw/zoom/2)"
+    yexpr = "ih/2-(ih/zoom/2)"
+    move = ""
+    if clip_index is not None:
+        move = _IMAGE_CAMERA_MOVES[clip_index % len(_IMAGE_CAMERA_MOVES)]
+        progress = f"on/{max(frames - 1, 1)}"
+        zexpr = f"{amount:g}"
+        if move == "pan-left":
+            xexpr = f"(iw-iw/zoom)*(1-{progress})"
+        elif move == "pan-right":
+            xexpr = f"(iw-iw/zoom)*{progress}"
+        elif move == "tilt":
+            yexpr = f"(ih-ih/zoom)*{progress}"
+        else:
+            zexpr = f"max(1,{amount:g}-{(amount - 1) / max(frames - 1, 1):.10f}*on)"
+    vf = (
+        f"scale={big_w}:{big_h}:force_original_aspect_ratio=increase,"
+        f"crop={big_w}:{big_h},"
+        f"zoompan=z='{zexpr}':x='{xexpr}':y='{yexpr}':"
+        f"d={frames}:s={out_w}x{out_h}:fps={fps},"
+        "setsar=1,"
+        f"{_BT709_VIDEO_FILTER}"
+    )
+    video_file = (
+        f"{image_path}.zoom-{duration:.6f}-{move}.mp4" if move
+        else f"{image_path}.zoom-{duration}.mp4"
+    )
+    descriptor, temp_path = tempfile.mkstemp(
+        prefix=".image-zoom-",
+        suffix=".mp4",
+        dir=os.path.dirname(os.path.abspath(video_file)),
+    )
+    os.close(descriptor)
+    try:
+        command = [
+            utils.get_ffmpeg_binary(),
+            "-y",
+            "-loop",
+            "1",
+            "-i",
+            image_path,
+            "-t",
+            f"{duration:.6f}" if move else f"{duration:.3f}",
+            "-vf",
+            vf,
+            "-r",
+            str(fps),
+            "-an",
+            "-c:v",
+            "libx264",
+            "-preset",
+            _INTERMEDIATE_ENCODE_PRESET,
+            "-crf",
+            "18",
+            "-pix_fmt",
+            "yuv420p",
+            "-threads",
+            str(_DEFAULT_ENCODE_THREADS),
+            temp_path,
+        ]
+        logger.debug(
+            "rendering ken burns clip with ffmpeg zoompan: "
+            f"image={image_path}, size={out_w}x{out_h}, "
+            f"frames={frames}, amount={amount:.3f}"
+        )
+        subprocess.run(command, capture_output=True, text=True, timeout=300, check=True)
+    except Exception:
+        delete_files(temp_path)
+        raise
+    os.replace(temp_path, video_file)
+    return video_file
+
+
+def _render_image_zoom_video_moviepy(
+    image_path: str,
+    clip_duration: float,
+    image_motion: ImageMotion = ImageMotion.zoom,
+) -> str:
+    """
+    MoviePy 渲染（逐帧 resize，有轻微抖动）。静止模式（ImageMotion.static）
+    只固定播放时长；放大模式仅在 ffmpeg zoompan 路径不可用时作为兜底，
+    保证极端环境下仍有片段可拼接。
     """
     motion = ImageMotion(image_motion)
     clip, _ = _open_image_clip_with_fallback(image_path)
     clip = clip.with_duration(clip_duration).with_position("center")
     temp_path = ""
     try:
-        # 放大模式以亚像素精度逐帧放大，静止模式保留原始构图及透明背景处理。
+        # 只有放大模式改变画面尺寸，静止模式保留原始构图及透明背景处理。
         image_clip = (
-            _smooth_zoom_clip(clip, clip_duration * 0.03)
+            clip.resized(lambda t: 1 + (clip_duration * 0.03) * (t / clip.duration))
             if motion == ImageMotion.zoom
             else clip
         )
@@ -2095,7 +2194,7 @@ def render_image_zoom_video(
             motion_tag = _ZOOM_CACHE_TAG if motion == ImageMotion.zoom else ""
             video_file = os.path.join(
                 os.path.dirname(image_path),
-                f"{source_identity}.{motion.value}{motion_tag}-{duration_identity}.mp4",
+                f"{source_identity}.{motion.value}-{duration_identity}.mp4",
             )
             descriptor, temp_path = tempfile.mkstemp(
                 prefix=".image-zoom-",
@@ -2115,6 +2214,39 @@ def render_image_zoom_video(
         close_clip(clip)
         if temp_path:
             delete_files(temp_path)
+
+
+def render_image_zoom_video(
+    image_path: str,
+    clip_duration: float = 5,
+    image_motion: ImageMotion = ImageMotion.zoom,
+    *,
+    clip_index: int | None = None,
+) -> str:
+    """
+    将单张本地图片渲染为静止或缓慢放大的 mp4 片段，返回输出文件路径。
+
+    local 素材预处理和文生图素材共用这段"图片 → 片段"渲染逻辑：按
+    clip_duration 固定时长播放。默认叠加每秒约 3% 的动态放大（或 DIY
+    步骤的 clip_index 镜头运动），走 ffmpeg zoompan（子像素平滑）；失败时
+    回退 MoviePy 逐帧 resize。image_motion 为 static 时只固定播放时长，
+    不做任何镜头运动。渲染异常由调用方按各自素材源的失败约定处理。
+    """
+    motion = ImageMotion(image_motion)
+    if motion == ImageMotion.static:
+        return _render_image_zoom_video_moviepy(image_path, clip_duration, motion)
+    try:
+        camera_options = {"clip_index": clip_index} if clip_index is not None else {}
+        return _render_image_zoom_video_ffmpeg(image_path, clip_duration, **camera_options)
+    except Exception as e:
+        if clip_index is not None:
+            # Preserve the paid PNG for retry; do not substitute a different step or move.
+            raise
+        logger.warning(
+            "ffmpeg zoompan render failed, falling back to moviepy: "
+            f"image={image_path}, error={type(e).__name__}, detail={e}"
+        )
+        return _render_image_zoom_video_moviepy(image_path, clip_duration, motion)
 
 
 def preprocess_video(

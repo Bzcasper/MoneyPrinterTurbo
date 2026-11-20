@@ -1391,7 +1391,8 @@ def save_video(
             delete=False,
         ) as temp_file:
             temp_path = temp_file.name
-            with download(
+            with trace_http_call(
+                "GET", requests.get,
                 video_url,
                 headers=headers,
                 proxies=config.proxy,
@@ -2004,7 +2005,11 @@ def generate_images_useapi(
 
 
 def _render_openai_image_video(
-    image_path: str, clip_duration: int, image_motion: ImageMotion = ImageMotion.zoom
+    image_path: str,
+    clip_duration: float,
+    image_motion: ImageMotion = ImageMotion.zoom,
+    *,
+    clip_index: int | None = None,
 ) -> str:
     """
     把生成的图片渲染成 mp4 片段，复用 local 素材的"图片 → 动态片段"管线。
@@ -2012,8 +2017,9 @@ def _render_openai_image_video(
     渲染失败返回空字符串，由调用方停止后续付费请求。
     """
     try:
+        camera_options = {"clip_index": clip_index} if clip_index is not None else {}
         return video.render_image_zoom_video(
-            image_path, clip_duration, image_motion=image_motion
+            image_path, clip_duration, image_motion=image_motion, **camera_options
         )
     except Exception as e:
         logger.error(
@@ -2032,9 +2038,6 @@ def _download_videos_openai_image_on_demand(
     max_clip_duration: int,
     material_directory: str,
     image_motion: ImageMotion = ImageMotion.zoom,
-    image_generator: Callable[..., List[MaterialInfo]] | None = None,
-    provider: str = "openai_image",
-    codex_image_context=None,
 ) -> List[str]:
     """
     按脚本片段顺序逐张生成 OpenAI 兼容文生图素材，凑够所需总时长立即停止。
@@ -2587,9 +2590,10 @@ def download_videos(
     clip_speed: float = 1.0,
     match_script_order: bool = False,
     progress_callback: Callable[[float], None] | None = None,
+    firefly_scene_prompts: bool = False,
+    firefly_clip_durations: list[float] | None = None,
+    firefly_hero_shot: bool = False,
     image_motion: ImageMotion = ImageMotion.zoom,
-    jalapeno_video_endpoint: volcengine_seedance.SeedanceEndpoint | None = None,
-    codex_image_context=None,
 ) -> List[str]:
     """
     搜索并下载覆盖配音时长所需的素材，返回本地文件路径。
@@ -2746,7 +2750,23 @@ def download_videos(
             max_clip_duration=max_clip_duration,
             material_directory=material_directory,
             image_motion=image_motion,
-            **image_options,
+        )
+    if source == "firefly":
+        # 与 openai_image 相同的按需语义：单张生成耗时数分钟，逐段生成、
+        # 凑够配音时长立即停止；产物是会过期的签名地址，不参与搜索缓存。
+        scene_options = {"scene_prompts": True} if firefly_scene_prompts else {}
+        if firefly_clip_durations is not None:
+            scene_options["clip_durations"] = firefly_clip_durations
+        if firefly_hero_shot:
+            scene_options["hero_shot"] = True
+        return _download_videos_firefly_on_demand(
+            task_id=task_id,
+            search_terms=search_terms,
+            video_aspect=video_aspect,
+            audio_duration=audio_duration,
+            max_clip_duration=max_clip_duration,
+            material_directory=material_directory,
+            **scene_options,
         )
 
     # Normalized as combine_videos() normalizes it.
