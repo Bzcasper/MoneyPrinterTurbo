@@ -131,18 +131,6 @@ Thanks to [Kimi](https://platform.kimi.ai?track_id=track-9e3b711aa2594e378f6fe5b
   </tr>
   <tr>
     <td align="center" width="120">
-      <a href="https://www.jalapeno-cloud.ai/MoneyPrinterTurbo"><img src="docs/sponsors/jalapeno-logo.png" alt="Jalapeno Cloud" width="56"></a><br>
-      <a href="https://www.jalapeno-cloud.ai/MoneyPrinterTurbo"><strong>Jalapeno Cloud</strong></a>
-    </td>
-    <td align="left">
-      Thanks to <a href="https://www.jalapeno-cloud.ai/MoneyPrinterTurbo">Jalapeno Cloud</a> for sponsoring this project!<br>
-      Access multiple AI models through OpenAI- and Anthropic-compatible APIs for application development and content creation.<br>
-      New users receive free credits, with <strong>up to 20% bonus credits on top-ups</strong>. Get <strong>up to 50% off</strong> models including DeepSeek-V4.1-flash and GLM-5.3-flash, plus an <strong>ongoing 10% discount on Doubao-Seedance-2.5</strong>. Official model sources with quality assurance.<br>
-      👉 <a href="https://www.jalapeno-cloud.ai/MoneyPrinterTurbo">Sign up and claim exclusive trial credits</a>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="120">
       <a href="https://apinebula.ai/ref/luDuqJIb"><img src="docs/sponsors/apinebula-logo.png" alt="APINEBULA" width="56" height="56"></a><br>
       <a href="https://apinebula.ai/ref/luDuqJIb"><strong>APINEBULA</strong></a>
     </td>
@@ -263,7 +251,7 @@ Thanks to [Kimi](https://platform.kimi.ai?track_id=track-9e3b711aa2594e378f6fe5b
 - [x] Upload your own **local images and videos**, or get HD stock footage from [Pexels (free)](https://www.pexels.com/api/), [Pixabay (free)](https://pixabay.com/api/docs/), and [Coverr](https://coverr.co/developers?ctx=header_navigation)
 - [x] Generate `768P` or `2K` source footage with [Metaso MiniMax H3](https://metaso.cn/minimax-h3/?s=MPT), with 4–15 second clips in `9:16`, `16:9`, or `1:1`
 - [x] Review a quote and confirm the charge to generate multiple clips with [Shengsuan Cloud LoomLoom AI Video](https://www.shengsuanyun.com/?from=CH_XUQ4OTSK), then combine them with the project's voiceover, subtitle, and editing workflow
-- [x] Generate AI video footage through [Infistar](https://infistar.cc/keys) and [Jalapeno Cloud](https://www.jalapeno-cloud.ai/MoneyPrinterTurbo)
+- [x] Generate AI video footage through [Infistar](https://infistar.cc/keys) and Jalapeno Cloud
 - [x] Use the native [Volcano Engine Ark Seedance](https://console.volcengine.com/ark/region:ark+cn-beijing/apikey) integration to generate cohesive visuals from individual script segments
 - [x] Turn script keywords into original video footage with [WaveSpeed AI](https://wavespeed.ai)
 - [x] Access Seedance, Wan, and other text-to-video models through [OFox](https://ofox.ai) with a single API key
@@ -346,11 +334,19 @@ All examples below were generated with MoneyPrinterTurbo.
 
 ### Recommended Paths
 
+- To use the desktop app, [download it for your system](#download-the-desktop-app)
 - If you do not want to install or configure the project manually: generate videos with an AI Agent
 - If you already have Python and want a direct installation: [install the official package with pip](#install-the-official-package-with-pip)
-- Windows users: use the one-click package first for the fastest local trial
 - For source deployment or development: use `uv` to manage the environment and dependencies
 - If you want a more isolated runtime: use Docker deployment
+
+### Download the Desktop App
+
+| System | Download | Launch |
+| --- | --- | --- |
+| macOS 14 or later (Apple Silicon) | [ARM64 ZIP](https://github.com/harry0703/MoneyPrinterTurbo/releases/latest/download/MoneyPrinterTurbo-Desktop-macos-arm64.zip) | Extract the ZIP and open `MoneyPrinterTurbo.app` |
+| Windows (x64) | [x64 ZIP](https://github.com/harry0703/MoneyPrinterTurbo/releases/latest/download/MoneyPrinterTurbo-Desktop-windows-x64.zip) | Extract the entire ZIP and double-click `MoneyPrinterTurbo.exe` |
+| Ubuntu 22.04 (x64) | [x64 ZIP](https://github.com/harry0703/MoneyPrinterTurbo/releases/latest/download/MoneyPrinterTurbo-Desktop-ubuntu-x64.zip) | Extract with `unzip` and run `MoneyPrinterTurbo/bin/mpt-desktop` |
 
 ### Generate Videos with an AI Agent
 
@@ -366,25 +362,6 @@ Create a video with the topic "How AI is changing everyday life."
 Want to try MoneyPrinterTurbo without setting up a local environment? Run it directly in Google Colab!
 
 [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/harry0703/MoneyPrinterTurbo/blob/main/docs/MoneyPrinterTurbo.ipynb)
-
-### Windows
-
-Download the latest Windows one-click package from GitHub Releases, then extract it directly.
-
-- [Download the latest Windows one-click package](https://github.com/harry0703/MoneyPrinterTurbo/releases/latest)
-
-> Download the `.7z` archive from the **Assets** section of that page. The
-> auto-generated `Source code (zip)` / `Source code (tar.gz)` archives contain
-> source code only: after extracting them you get `webui.bat` but no `start.bat`
-> or `update.bat`.
-
-After downloading, it is recommended to **double-click** `update.bat` first to update to the **latest code**, then double-click `start.bat` to launch
-
-After launching, the browser will open automatically (if it opens blank, it is recommended to use **Chrome** or **Edge**)
-
-### macOS / Linux
-
-Use the local setup or Docker instructions below.
 
 ## Installation & Deployment 📥
 
@@ -520,7 +497,7 @@ Note that you need to execute the following commands in the `root directory` of 
 ```
 
 You can also run `webui.bat` in CMD.
-`webui.bat` prefers the project `.venv` or bundled Python from the portable package. If no project Python is found but `uv` is installed, it automatically falls back to `uv run streamlit`.
+`webui.bat` uses Python from the project's `.venv` when available. If no project Python is found but `uv` is installed, it automatically falls back to `uv run streamlit`.
 To allow other devices on your LAN to access the WebUI, run `set MPT_WEBUI_HOST=0.0.0.0` before running `webui.bat`.
 
 ###### macOS or Linux

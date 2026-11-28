@@ -1170,7 +1170,8 @@ def _load_batch_manifest(raw_path: str) -> tuple[str, list[dict[str, Any]]]:
         entries = parsed
     else:
         entries = []
-        for line_number, line in enumerate(text.splitlines(), start=1):
+        # Unicode separators inside JSON strings are data, not record boundaries.
+        for line_number, line in enumerate(re.split(r"\r\n|\r|\n", text), start=1):
             if not line.strip():
                 continue
             try:
@@ -1455,11 +1456,18 @@ def _build_batch_tasks(args: argparse.Namespace) -> list[VideoParams]:
             index=index,
             allowed_fields=allowed_fields,
         )
+        # A null voice_name is an omitted override: the task keeps the voice
+        # that the CLI resolved for the batch (--voice-name, the voice or
+        # no-voice mode saved by the WebUI, or the built-in default). TTS failed
+        # on the null with "'NoneType' object has no attribute 'strip'".
+        overrides = dict(entry)
+        if "voice_name" in overrides and overrides["voice_name"] is None:
+            del overrides["voice_name"]
         try:
             params = VideoParams.model_validate(
-                {**copy.deepcopy(base_values), **entry}
+                {**copy.deepcopy(base_values), **overrides}
             )
-            override_fields = set(entry)
+            override_fields = set(overrides)
             _resolve_batch_entry_paths(
                 params,
                 override_fields=override_fields,
