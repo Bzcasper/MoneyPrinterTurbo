@@ -1,0 +1,8 @@
+kaggle.json
+.env
+.env.*
+*.token
+*.secret
+.secrets/
+.ipynb_checkpoints/
+outputs/

@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Manage isolated Docker Agentic Platform compute for MoneyPrinterTurbo.
+set -euo pipefail
+SBX="${SBX_BIN:-/home/bobby/.local/bin/sbx}"
+NAME=moneyprinterturbo-dev
+WORKDIR=/home/agent/workspace/MoneyPrinterTurbo
+case "${1:-status}" in
+  status)
+    "$SBX" --cloud ls
+    "$SBX" --cloud ttl "$NAME" || true
+    ;;
+  attach)
+    exec "$SBX" --cloud attach "$NAME"
+    ;;
+  resume)
+    "$SBX" --cloud run --detach claude --name "$NAME"
+    ;;
+  stop)
+    "$SBX" --cloud stop "$NAME"
+    "$SBX" --cloud ls
+    ;;
+  smoke)
+    "$SBX" --cloud exec "$NAME" bash -lc "set -e; cd '$WORKDIR'; export MPT_RUN_INTEGRATION_TESTS=0 MPT_TEST_REDIS_HOST=127.0.0.1 MPT_TEST_REDIS_PORT=6389 MPT_TEST_REDIS_DB=15; uv run --no-sync python -m compileall -q app webui test; uv run --no-sync ruff check app cli.py main.py webui test docs/skill tools/jules_tasks.py tools/jules_autopilot.py tools/sync_upstream.py; uv run --no-sync python -X utf8 -m pytest -q test/services/test_state.py test/services/test_task.py test/services/test_video_project.py"
+    ;;
+  sync)
+    # Leave agent changes intact. Never reset, force, or merge a dirty working tree.
+    "$SBX" --cloud exec "$NAME" bash -lc "set -e; cd '$WORKDIR'; if test -n \"\$(git status --porcelain)\"; then echo 'Cloud working tree not clean; refusing to sync' >&2; exit 4; fi; git pull --ff-only origin main"
+    ;;
+  shell)
+    exec "$SBX" --cloud exec -it "$NAME" bash
+    ;;
+  *)
+    echo 'Usage: mpt-cloud {status|attach|resume|stop|smoke|sync|shell}' >&2
+    exit 2
+    ;;
+esac
