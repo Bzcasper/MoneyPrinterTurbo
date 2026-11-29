@@ -42,13 +42,19 @@ _CLI_VIDEO_SOURCES = (
     "pexels",
     "pixabay",
     "coverr",
+    "aigei",
     "wavespeed",
     "volcengine_seedance",
     "ofox",
+    "infistar",
+    "jalapeno",
     "metaso_minimax",
     "muapi",
+    "useapi",
     "openai_image",
     "firefly",
+    "codex_image",
+    "useapi_image",
     "local",
 )
 
@@ -90,14 +96,18 @@ def _paragraph_count(value: str) -> int:
 def _non_negative_float(value: str) -> float:
     parsed = float(value)
     if not math.isfinite(parsed) or parsed < 0:
-        raise argparse.ArgumentTypeError(f"value must be a finite number >= 0, got {value!r}")
+        raise argparse.ArgumentTypeError(
+            f"value must be a finite number >= 0, got {value!r}"
+        )
     return parsed
 
 
 def _positive_float(value: str) -> float:
     parsed = float(value)
     if not math.isfinite(parsed) or parsed <= 0:
-        raise argparse.ArgumentTypeError(f"value must be a finite number > 0, got {value!r}")
+        raise argparse.ArgumentTypeError(
+            f"value must be a finite number > 0, got {value!r}"
+        )
     return parsed
 
 
@@ -249,6 +259,13 @@ def _bgm_type(value: str) -> str:
     )
 
 
+def _useapi_image_needs_confirmation() -> bool:
+    """Kling image models spend Kling credits; Nano Banana models do not."""
+    from app.services import useapi
+
+    return useapi.image_requires_confirmation()
+
+
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     command = "mpt cli" if __name__ == "app.cli" else "uv run python cli.py"
     parser = argparse.ArgumentParser(
@@ -329,9 +346,7 @@ Batch manifests:
     content_group.add_argument(
         "--video-language",
         default=None,
-        help=(
-            "script language code, such as zh-CN or en-US (default: auto-detect)"
-        ),
+        help=("script language code, such as zh-CN or en-US (default: auto-detect)"),
     )
     content_group.add_argument(
         "--paragraph-number",
@@ -374,6 +389,11 @@ Batch manifests:
         help="stop after this pipeline stage; see the stage order below",
     )
     material_group.add_argument(
+        "--confirm-aigei-charge",
+        action="store_true",
+        help="allow Aigei to charge copper coins for stock video downloads",
+    )
+    material_group.add_argument(
         "--confirm-wavespeed-charge",
         action="store_true",
         help=(
@@ -388,6 +408,16 @@ Batch manifests:
             "confirm that Volcano Engine Seedance creates paid Ark tasks; required "
             "with --video-source volcengine_seedance for materials or video output"
         ),
+    )
+    material_group.add_argument(
+        "--confirm-jalapeno-charge",
+        action="store_true",
+        help="confirm paid Jalapeno Cloud video generation for materials or video output",
+    )
+    material_group.add_argument(
+        "--confirm-infistar-charge",
+        action="store_true",
+        help="confirm paid Infistar video generation for materials or video output",
     )
     material_group.add_argument(
         "--confirm-ofox-charge",
@@ -411,6 +441,16 @@ Batch manifests:
         help=(
             "confirm that MuAPI video generation creates paid tasks; required "
             "with --video-source muapi for materials or video output"
+        ),
+    )
+    material_group.add_argument(
+        "--confirm-useapi-charge",
+        action="store_true",
+        help=(
+            "confirm that useapi.net videos and Kling images spend credits on "
+            "your own Google AI plan, Kling AI account or Dreamina account; "
+            "required with --video-source useapi, and with useapi_image when "
+            "useapi_image_model is a Kling model, for materials or video output"
         ),
     )
 
@@ -747,13 +787,19 @@ Batch manifests:
         parser.error("--video-materials can only be used with --video-source local")
     if (
         not args.batch_file
+        and args.video_source == "aigei"
+        and stage_requires_materials
+        and not args.confirm_aigei_charge
+    ):
+        parser.error("--confirm-aigei-charge is required with --video-source aigei")
+    if (
+        not args.batch_file
         and args.video_source == "wavespeed"
         and stage_requires_materials
         and not args.confirm_wavespeed_charge
     ):
         parser.error(
-            "--confirm-wavespeed-charge is required with "
-            "--video-source wavespeed"
+            "--confirm-wavespeed-charge is required with --video-source wavespeed"
         )
     if (
         not args.batch_file
@@ -771,9 +817,7 @@ Batch manifests:
         and stage_requires_materials
         and not args.confirm_ofox_charge
     ):
-        parser.error(
-            "--confirm-ofox-charge is required with --video-source ofox"
-        )
+        parser.error("--confirm-ofox-charge is required with --video-source ofox")
     if (
         not args.batch_file
         and args.video_source == "metaso_minimax"
@@ -790,8 +834,43 @@ Batch manifests:
         and stage_requires_materials
         and not args.confirm_muapi_charge
     ):
+        parser.error("--confirm-muapi-charge is required with --video-source muapi")
+    if (
+        not args.batch_file
+        and args.video_source == "useapi"
+        and stage_requires_materials
+        and not args.confirm_useapi_charge
+    ):
+        parser.error("--confirm-useapi-charge is required with --video-source useapi")
+    if (
+        not args.batch_file
+        and args.video_source == "useapi_image"
+        and stage_requires_materials
+        and not args.confirm_useapi_charge
+        and _useapi_image_needs_confirmation()
+    ):
         parser.error(
-            "--confirm-muapi-charge is required with --video-source muapi"
+            "--confirm-useapi-charge is required with --video-source "
+            "useapi_image when useapi_image_model is a Kling model"
+        )
+
+    if (
+        not args.batch_file
+        and args.video_source == "infistar"
+        and stage_requires_materials
+        and not args.confirm_infistar_charge
+    ):
+        parser.error(
+            "--confirm-infistar-charge is required with --video-source infistar"
+        )
+    if (
+        not args.batch_file
+        and args.video_source == "jalapeno"
+        and stage_requires_materials
+        and not args.confirm_jalapeno_charge
+    ):
+        parser.error(
+            "--confirm-jalapeno-charge is required with --video-source jalapeno"
         )
 
     if args.bgm_file:
@@ -816,9 +895,7 @@ Batch manifests:
         and args.video_music_prompt
         and args.bgm_type not in _CLI_MUSIC_BGM_TYPES
     ):
-        parser.error(
-            "--video-music-prompt requires --bgm-type sonilo or elevenlabs"
-        )
+        parser.error("--video-music-prompt requires --bgm-type sonilo or elevenlabs")
 
     if (
         not args.batch_file
@@ -834,9 +911,13 @@ Batch manifests:
         and args.subtitle_enabled is False
     ):
         parser.error("--stop-at subtitle cannot be combined with --no-subtitle-enabled")
-    if not args.batch_file and args.subtitle_background_enabled is False and (
-        args.subtitle_background_color is not None
-        or args.rounded_subtitle_background is True
+    if (
+        not args.batch_file
+        and args.subtitle_background_enabled is False
+        and (
+            args.subtitle_background_color is not None
+            or args.rounded_subtitle_background is True
+        )
     ):
         parser.error(
             "subtitle background color or rounding cannot be enabled together with "
@@ -1040,17 +1121,13 @@ def build_video_params(args: argparse.Namespace) -> VideoParams:
         # 用户只开启了背景而没有覆盖颜色，因此优先沿用 WebUI 保存的颜色，
         # 只有在没有可用保存值时才回退到默认背景。
         params_kwargs["text_background_color"] = (
-            _ui_config_value(
-                ui_config, "subtitle_background_color", str, _hex_color
-            )
+            _ui_config_value(ui_config, "subtitle_background_color", str, _hex_color)
             or True
         )
     else:
         # “关闭背景”加上颜色作为命令行组合是参数错误；但作为保存的设置，
         # 同样的组合不应中断运行，只表示禁用背景。
-        ui_enabled = _ui_config_value(
-            ui_config, "subtitle_background_enabled", bool
-        )
+        ui_enabled = _ui_config_value(ui_config, "subtitle_background_enabled", bool)
         ui_color = _ui_config_value(
             ui_config, "subtitle_background_color", str, _hex_color
         )
@@ -1104,7 +1181,8 @@ def _load_batch_manifest(raw_path: str) -> tuple[str, list[dict[str, Any]]]:
         entries = parsed
     else:
         entries = []
-        for line_number, line in enumerate(text.splitlines(), start=1):
+        # Unicode separators inside JSON strings are data, not record boundaries.
+        for line_number, line in enumerate(re.split(r"\r\n|\r|\n", text), start=1):
             if not line.strip():
                 continue
             try:
@@ -1198,6 +1276,10 @@ def _validate_batch_task_params(
     ofox_charge_confirmed: bool,
     metaso_minimax_charge_confirmed: bool,
     muapi_charge_confirmed: bool,
+    infistar_charge_confirmed: bool = False,
+    jalapeno_charge_confirmed: bool = False,
+    useapi_charge_confirmed: bool = False,
+    aigei_charge_confirmed: bool = False,
 ) -> None:
     if not params.video_subject.strip() and not params.video_script.strip():
         raise ValueError("one of video_subject or video_script is required")
@@ -1216,9 +1298,7 @@ def _validate_batch_task_params(
         if value is None:
             raise ValueError(f"{field_name} cannot be null")
     if params.video_source == "local" and stop_at == "terms":
-        raise ValueError(
-            "stop_at=terms has no effect with video_source=local"
-        )
+        raise ValueError("stop_at=terms has no effect with video_source=local")
     if (
         params.video_source == "local"
         and stop_at in {"materials", "video"}
@@ -1230,6 +1310,12 @@ def _validate_batch_task_params(
         )
     if params.video_source != "local" and params.video_materials:
         raise ValueError("video_materials can only be used with video_source=local")
+    if (
+        params.video_source == "aigei"
+        and stop_at in {"materials", "video"}
+        and not aigei_charge_confirmed
+    ):
+        raise ValueError("--confirm-aigei-charge is required with video_source=aigei")
     if (
         params.video_source == "wavespeed"
         and stop_at in {"materials", "video"}
@@ -1265,18 +1351,56 @@ def _validate_batch_task_params(
         and stop_at in {"materials", "video"}
         and not muapi_charge_confirmed
     ):
-        raise ValueError("--confirm-muapi-charge is required for MuAPI video generation")
+        raise ValueError(
+            "--confirm-muapi-charge is required for MuAPI video generation"
+        )
+    if (
+        params.video_source == "useapi"
+        and stop_at in {"materials", "video"}
+        and not useapi_charge_confirmed
+    ):
+        raise ValueError(
+            "--confirm-useapi-charge is required for useapi.net video generation"
+        )
+    if (
+        params.video_source == "useapi_image"
+        and stop_at in {"materials", "video"}
+        and not useapi_charge_confirmed
+        and _useapi_image_needs_confirmation()
+    ):
+        raise ValueError(
+            "--confirm-useapi-charge is required for useapi.net Kling images"
+        )
+
+    if (
+        params.video_source == "infistar"
+        and stop_at in {"materials", "video"}
+        and not infistar_charge_confirmed
+    ):
+        raise ValueError(
+            "--confirm-infistar-charge is required for Infistar video generation"
+        )
+    if (
+        params.video_source == "jalapeno"
+        and stop_at in {"materials", "video"}
+        and not jalapeno_charge_confirmed
+    ):
+        raise ValueError(
+            "--confirm-jalapeno-charge is required for Jalapeno Cloud video generation"
+        )
 
     if stop_at == "subtitle" and not params.subtitle_enabled:
         raise ValueError("stop_at=subtitle cannot be combined with disabled subtitles")
     if params.subtitle_position not in _SUBTITLE_POSITION_VALUES:
         raise ValueError(
-            "subtitle_position must be one of: "
-            + ", ".join(_SUBTITLE_POSITION_VALUES)
+            "subtitle_position must be one of: " + ", ".join(_SUBTITLE_POSITION_VALUES)
         )
     if custom_position_is_explicit and params.subtitle_position != "custom":
         raise ValueError("custom_position requires subtitle_position=custom")
-    if not math.isfinite(params.custom_position) or not 0 <= params.custom_position <= 100:
+    if (
+        not math.isfinite(params.custom_position)
+        or not 0 <= params.custom_position <= 100
+    ):
         raise ValueError("custom_position must be a finite number between 0 and 100")
     if params.video_clip_speed is not None and (
         not math.isfinite(params.video_clip_speed)
@@ -1333,9 +1457,7 @@ def _validate_batch_task_params(
     if params.sonilo_bgm_prompt and params.bgm_type != "sonilo":
         raise ValueError("sonilo_bgm_prompt requires bgm_type=sonilo")
     if params.video_music_prompt and params.bgm_type not in _CLI_MUSIC_BGM_TYPES:
-        raise ValueError(
-            "video_music_prompt requires bgm_type=sonilo or elevenlabs"
-        )
+        raise ValueError("video_music_prompt requires bgm_type=sonilo or elevenlabs")
 
 
 def _build_batch_tasks(args: argparse.Namespace) -> list[VideoParams]:
@@ -1356,11 +1478,18 @@ def _build_batch_tasks(args: argparse.Namespace) -> list[VideoParams]:
             index=index,
             allowed_fields=allowed_fields,
         )
+        # A null voice_name is an omitted override: the task keeps the voice
+        # that the CLI resolved for the batch (--voice-name, the voice or
+        # no-voice mode saved by the WebUI, or the built-in default). TTS failed
+        # on the null with "'NoneType' object has no attribute 'strip'".
+        overrides = dict(entry)
+        if "voice_name" in overrides and overrides["voice_name"] is None:
+            del overrides["voice_name"]
         try:
             params = VideoParams.model_validate(
-                {**copy.deepcopy(base_values), **entry}
+                {**copy.deepcopy(base_values), **overrides}
             )
-            override_fields = set(entry)
+            override_fields = set(overrides)
             _resolve_batch_entry_paths(
                 params,
                 override_fields=override_fields,
@@ -1376,10 +1505,12 @@ def _build_batch_tasks(args: argparse.Namespace) -> list[VideoParams]:
                 seedance_charge_confirmed=args.confirm_seedance_charge,
                 wavespeed_charge_confirmed=args.confirm_wavespeed_charge,
                 ofox_charge_confirmed=args.confirm_ofox_charge,
-                metaso_minimax_charge_confirmed=(
-                    args.confirm_metaso_minimax_charge
-                ),
+                metaso_minimax_charge_confirmed=(args.confirm_metaso_minimax_charge),
                 muapi_charge_confirmed=args.confirm_muapi_charge,
+                infistar_charge_confirmed=args.confirm_infistar_charge,
+                jalapeno_charge_confirmed=args.confirm_jalapeno_charge,
+                useapi_charge_confirmed=args.confirm_useapi_charge,
+                aigei_charge_confirmed=args.confirm_aigei_charge,
             )
         except (TypeError, ValueError) as exc:
             raise ValueError(f"invalid batch task {index}: {exc}") from exc
@@ -1437,7 +1568,11 @@ def _resolve_cli_file(
         else os.path.join(os.getcwd(), expanded_path)
     )
     resolved_path = os.path.realpath(candidate)
-    if not os.path.isfile(resolved_path) and fallback_dir and not os.path.isabs(expanded_path):
+    if (
+        not os.path.isfile(resolved_path)
+        and fallback_dir
+        and not os.path.isabs(expanded_path)
+    ):
         resolved_path = os.path.realpath(os.path.join(fallback_dir, expanded_path))
 
     if not os.path.isfile(resolved_path):
@@ -1479,9 +1614,7 @@ def _resolve_managed_resource_file(
             resolved_path, resource_dir
         ):
             return resolved_path
-    raise ValueError(
-        f"{description} file must exist inside {resource_dir}: {raw_path}"
-    )
+    raise ValueError(f"{description} file must exist inside {resource_dir}: {raw_path}")
 
 
 def _validate_cli_files(
@@ -1541,9 +1674,7 @@ def _validate_cli_files(
                 # 维护白名单。
                 params.bgm_file = bgm_service.resolve_bgm_file(params.bgm_file)
             except ValueError as exc:
-                supported_extensions = ", ".join(
-                    bgm_service.SUPPORTED_BGM_EXTENSIONS
-                )
+                supported_extensions = ", ".join(bgm_service.SUPPORTED_BGM_EXTENSIONS)
                 raise ValueError(
                     "background music must be a supported audio file inside "
                     f"storage/bgm or resource/songs ({supported_extensions}): "
@@ -1592,8 +1723,7 @@ def _remove_cli_material_copies(created_paths: Sequence[str]) -> None:
                 os.remove(file_path)
         except OSError as exc:
             logger.warning(
-                f"failed to remove prepared CLI material: path={file_path}, "
-                f"error={exc}"
+                f"failed to remove prepared CLI material: path={file_path}, error={exc}"
             )
 
 
@@ -1742,7 +1872,9 @@ def run_cli(argv: Sequence[str] | None = None) -> int:
 
     # 配置模块默认把终端日志发往 stdout。CLI 的 stdout 是机器可读 JSON，
     # 必须在素材预处理等步骤开始前切到 stderr，帮助和参数错误仍保持延迟导入。
-    configure_terminal_logger(sys.stderr, level=get_logging_options()[0], colorize=False)
+    configure_terminal_logger(
+        sys.stderr, level=get_logging_options()[0], colorize=False
+    )
     if args.batch_file:
         try:
             tasks = _build_batch_tasks(args)
@@ -1788,33 +1920,17 @@ def run_cli(argv: Sequence[str] | None = None) -> int:
             f"stage={failed_stage}, error={error}"
         )
         if result and result.get("videos"):
-            print(json.dumps({"task_id": task_id, "result": result}, ensure_ascii=False))
+            print(
+                json.dumps({"task_id": task_id, "result": result}, ensure_ascii=False)
+            )
         return 1
 
     print(json.dumps({"task_id": task_id, "result": result}, ensure_ascii=False))
     return 0
 
 
-def _force_utf8_console() -> None:
-    """Make stdout/stderr UTF-8 before anything is printed.
-
-    Windows consoles default to a legacy code page (cp1252 in Western
-    Europe). Generating a French video produces U+202F, the narrow no-break
-    space French typography puts before ':' and '!', and Loguru's own progress
-    lines carry circled digits. Either one raises UnicodeEncodeError, which
-    kills the process *after* the video was written successfully -- so the run
-    reports failure and never prints where the file is.
-    """
-    for stream in (sys.stdout, sys.stderr):
-        reconfigure = getattr(stream, "reconfigure", None)
-        if reconfigure is None:
-            continue
-        try:
-            reconfigure(encoding="utf-8", errors="replace")
-        except (ValueError, OSError):
-            continue
-
-
 if __name__ == "__main__":
-    _force_utf8_console()
+    from app.utils.logging_utils import force_utf8_console
+
+    force_utf8_console()
     raise SystemExit(run_cli())

@@ -1,7 +1,6 @@
 import json
 import math
 import os
-import re
 import socket
 import tempfile
 import threading
@@ -18,18 +17,26 @@ from app.models import const
 from app.models.schema import VideoConcatMode, VideoParams
 from app.services import bgm as bgm_service
 from app.services import (
+    aigei,
+    codex_image,
+    codex_oauth,
     elevenlabs_music,
+    generation_progress,
+    infistar_video,
+    jalapeno_video,
     llm,
     loomloom,
     material,
     metaso_minimax,
     muapi,
     ofox,
+    render_backend,
     sonilo,
     subtitle,
     task_artifacts,
     twelvelabs,
     twelvelabs_qa,
+    useapi,
     video,
     verticals,
     volcengine_seedance,
@@ -39,6 +46,10 @@ from app.services import upload_post
 from app.services import state as sm
 from app.utils import file_security, utils
 from app.utils.subtitle_writer import staged_subtitle_file
+
+
+# 渲染入口固定走接口；当前只有本地 MoviePy 实现，行为与直接调用一致。
+_render_backend = render_backend.LocalMoviePyBackend()
 
 
 # 发布请求最长可等待数分钟，不能继续占用视频生成任务的并发名额。
@@ -101,14 +112,20 @@ _SUPPORTED_VIDEO_SOURCES = frozenset(
         "pexels",
         "pixabay",
         "coverr",
+        "aigei",
         "local",
         "wavespeed",
         "volcengine_seedance",
         "ofox",
         "metaso_minimax",
         "muapi",
+        "useapi",
         "loomloom",
         "openai_image",
+        "codex_image",
+        "useapi_image",
+        "infistar",
+        "jalapeno",
         "firefly",
     }
 )
@@ -308,7 +325,17 @@ def _mark_task_failed(
     # return value used by the CLI. These fields are reset before a new attempt.
     failure_details = {
         key: existing_task[key]
-        for key in ("videos", "combined_videos", "warnings", "failed_video_index")
+        for key in (
+            "error_key",
+            "error_params",
+            "videos",
+            "combined_videos",
+            "warnings",
+            "failed_video_index",
+            "generation_activity",
+            "generation_started_at",
+            "generation_submitted_at",
+        )
         if existing_task and key in existing_task
     }
     failure_details.update(
@@ -429,6 +456,7 @@ def generate_terms(task_id, params, video_script):
             **terms_options,
         )
     else:
+        # Delimiter-only input must not reach paid reranking or material search.
         if isinstance(video_terms, str):
             if params.video_source == "firefly" and params.firefly_scene_prompts:
                 # Scene descriptions contain commas; accept one per line or JSON.
@@ -442,10 +470,11 @@ def generate_terms(task_id, params, video_script):
                 else:
                     video_terms = video_terms.splitlines()
             else:
-                video_terms = re.split(r"[,，]", video_terms)
-        if not isinstance(video_terms, list) or not all(
-            isinstance(term, str) for term in video_terms
-        ):
+                video_terms = utils.split_comma_separated_terms(video_terms)
+        elif isinstance(video_terms, list):
+            video_terms = [term.strip() for term in video_terms]
+            video_terms = [term for term in video_terms if term]
+        else:
             raise ValueError("video_terms must be a string or a list of strings.")
 
         # Delimiter-only input must not reach paid reranking or material search.
@@ -828,6 +857,8 @@ def get_video_materials(
     audio_duration,
     loomloom_video_request: loomloom.LoomLoomConfirmedVideoRequest | None = None,
     step_durations: list[float] | None = None,
+    jalapeno_video_endpoint: volcengine_seedance.SeedanceEndpoint | None = None,
+    codex_image_context: codex_image.CodexImageContext | None = None,
 ):
     if params.video_source == "local":
         logger.info("\n\n## preprocess local materials")
@@ -864,6 +895,7 @@ def get_video_materials(
         try:
             request.validate()
             backend = loomloom.LoomLoomVideoBackend(request.settings)
+            generation_progress.submitting("loomloom")
             execution = backend.execute(
                 request.batch,
                 client_request_id=request.client_request_id,
@@ -907,6 +939,13 @@ def get_video_materials(
             return None
     else:
         logger.info(f"\n\n## downloading videos from {params.video_source}")
+        generation_options = (
+            {"jalapeno_video_endpoint": jalapeno_video_endpoint}
+            if params.video_source == "jalapeno" and jalapeno_video_endpoint is not None
+            else {}
+        )
+        if params.video_source == "codex_image":
+            generation_options["codex_image_context"] = codex_image_context
         # 顺序匹配模式只在用户显式开启时生效。这里强制素材下载按关键词顺序
         # 轮询，避免某个早期关键词下载太多素材，把后续脚本主题挤出最终时间线。
         scene_options = (
@@ -935,20 +974,39 @@ def get_video_materials(
                     else audio_duration * params.video_count
                 ),
                 max_clip_duration=params.video_clip_duration,
+                clip_speed=params.video_clip_speed,
                 match_script_order=_materials_follow_script(params),
                 image_motion=params.image_motion,
                 # 素材阶段占用 40%~50%：每下完一个文件推进一次，慢速网络下
                 # 进度条不再长时间停在 40%。
                 progress_callback=_stage_progress_reporter(task_id, 40, 50),
                 **scene_options,
+                **generation_options,
             )
+        except aigei.AigeiError as exc:
+            _mark_task_failed(
+                task_id,
+                "materials",
+                str(exc),
+                details={
+                    "error_key": exc.key,
+                    "error_params": {"request_id": exc.request_id},
+                },
+            )
+            return None
         except volcengine_seedance.VolcEngineSeedanceError as exc:
             # 未确认状态和已生成但下载失败都对应一个可在方舟控制台恢复的远端
             # 任务。统一从异常携带的 task_id 写入失败状态，避免不同异常分支
             # 各自维护恢复信息并在后续扩展时再次遗漏。
             remote_task_id = str(getattr(exc, "task_id", "") or "").strip()
             details = (
-                {"volcengine_seedance_task_id": remote_task_id}
+                {
+                    (
+                        "jalapeno_task_id"
+                        if params.video_source == "jalapeno"
+                        else "volcengine_seedance_task_id"
+                    ): remote_task_id
+                }
                 if remote_task_id
                 else None
             )
@@ -975,7 +1033,12 @@ def get_video_materials(
         except material.OpenAIImagePaidResultError as exc:
             # A paid request with an uncertain response, failed result download,
             # or failed local render must stop before another image order.
-            _mark_task_failed(task_id, "materials", str(exc))
+            details = (
+                {"error_key": exc.key, "error_params": exc.params}
+                if isinstance(exc, material.CodexImageMaterialError)
+                else None
+            )
+            _mark_task_failed(task_id, "materials", str(exc), details=details)
             return None
         except ofox.OFoxError as exc:
             # 与方舟同一恢复语义：未确认状态和已生成但下载失败都对应一个可在
@@ -1004,12 +1067,36 @@ def get_video_materials(
                 details=details,
             )
             return None
+        except infistar_video.InfistarVideoError as exc:
+            remote_task_id = str(exc.task_id or "").strip()
+            _mark_task_failed(
+                task_id,
+                "materials",
+                str(exc),
+                details={"infistar_task_id": remote_task_id}
+                if remote_task_id
+                else None,
+            )
+            return None
         except muapi.MuAPIError as exc:
             # MuAPI tasks are billable after acceptance.  Preserve the remote
             # request ID on any ambiguous or post-completion failure so the
             # user can recover it from the provider dashboard.
             remote_task_id = str(getattr(exc, "task_id", "") or "").strip()
             details = {"muapi_task_id": remote_task_id} if remote_task_id else None
+            _mark_task_failed(
+                task_id,
+                "materials",
+                str(exc),
+                details=details,
+            )
+            return None
+        except useapi.UseAPIError as exc:
+            # useapi.net jobs spend credits on the user's own account once they
+            # start. Keep the job ID on an unconfirmed or post-completion
+            # failure so the user can look it up with GET /jobs on useapi.net.
+            remote_task_id = str(getattr(exc, "task_id", "") or "").strip()
+            details = {"useapi_job_id": remote_task_id} if remote_task_id else None
             _mark_task_failed(
                 task_id,
                 "materials",
@@ -1124,6 +1211,7 @@ def generate_final_videos(
         "pexels",
         "pixabay",
         "coverr",
+        "aigei",
         "local",
     }
     source_usage = {}
@@ -1213,7 +1301,7 @@ def generate_final_videos(
         # 每条视频占 50% 进度中的一份，合成与最终编码各占一半。片段处理是
         # 合成里最耗时的部分，逐段推进这一半的进度。
         combine_share = 50 / params.video_count / 2
-        video.combine_videos(
+        _render_backend.combine_videos(
             combined_video_path=combined_video_path,
             video_paths=downloaded_videos,
             audio_file=audio_file,
@@ -1295,7 +1383,7 @@ def generate_final_videos(
                 warnings.append({"code": warning_code, "video_index": index})
 
         logger.info(f"\n\n## generating video: {index} => {final_video_path}")
-        bgm_mix_succeeded = video.generate_video(
+        bgm_mix_succeeded = _render_backend.generate_video(
             video_path=combined_video_path,
             audio_path=audio_file,
             subtitle_path=subtitle_path,
@@ -1779,6 +1867,8 @@ def _run_pipeline(
     voxcpm_reference_audio: bytes | None = None,
     voxcpm_prompt_audio: bytes | None = None,
     voxcpm_prompt_text: str = "",
+    jalapeno_video_endpoint: volcengine_seedance.SeedanceEndpoint | None = None,
+    codex_image_context: codex_image.CodexImageContext | None = None,
 ):
     logger.info(f"start task: {task_id}, stop_at: {stop_at}")
     sm.state.update_task(
@@ -1787,11 +1877,16 @@ def _run_pipeline(
         progress=5,
         failed_stage=None,
         error=None,
+        error_key=None,
+        error_params=None,
         videos=[],
         combined_videos=[],
         warnings=None,
         failed_video_index=None,
+        generation_started_at=time.time(),
     )
+
+    generation_progress.stage("preparing")
 
     if stop_at == "video" and params.subtitle_enabled:
         try:
@@ -1799,12 +1894,29 @@ def _run_pipeline(
         except ValueError as exc:
             return _mark_task_failed(task_id, "preflight", str(exc))
 
+    if stop_at == "video" and params.video_aspect is None:
+        # The API and the CLI reject a null aspect ratio. A /videos task that
+        # was queued in Redis before the API did restores as VideoParams and
+        # still holds it; the render would fail on it after the script,
+        # narration and material steps.
+        return _mark_task_failed(task_id, "preflight", "video_aspect cannot be null")
+
     if (
         stop_at in {"materials", "video"}
         and params.video_source not in _SUPPORTED_VIDEO_SOURCES
     ):
         return _mark_task_failed(
             task_id, "preflight", f"unsupported video source: {params.video_source!r}"
+        )
+
+    if (
+        stop_at in {"materials", "video"}
+        and params.video_source == "aigei"
+        and not aigei.api_key()
+    ):
+        error = aigei.AigeiError("key_required")
+        return _mark_task_failed(
+            task_id, "preflight", str(error), details={"error_key": error.key}
         )
 
     if (
@@ -1817,6 +1929,42 @@ def _run_pipeline(
             "preflight",
             "Volcano Engine Seedance requires an Ark API key",
         )
+
+    if stop_at in {"materials", "video"} and params.video_source == "codex_image":
+        try:
+            if codex_image_context is None:
+                codex_image_context = codex_image.capture_context()
+            codex_image.assert_current(codex_image_context)
+        except codex_oauth.CodexError as exc:
+            return _mark_task_failed(
+                task_id,
+                "preflight",
+                str(exc),
+                details={"error_key": exc.key, "error_params": exc.params},
+            )
+
+    if stop_at in {"materials", "video"} and params.video_source == "jalapeno":
+        try:
+            # WebUI 已确认的配置跟随任务；其它入口在预检时冻结一次，避免
+            # 后续素材提交重新读取被别的请求改写的 Key、模型或规格。
+            if jalapeno_video_endpoint is None:
+                jalapeno_video_endpoint = jalapeno_video.endpoint()
+        except jalapeno_video.JalapenoVideoError as exc:
+            return _mark_task_failed(task_id, "preflight", str(exc))
+
+    if stop_at in {"materials", "video"} and params.video_source == "infistar":
+        try:
+            if not infistar_video.is_enabled():
+                raise infistar_video.InfistarVideoError(
+                    "Infistar video generation requires an API key"
+                )
+            infistar_video.model_id()
+            if params.video_aspect not in {"16:9", "9:16"}:
+                raise infistar_video.InfistarVideoError(
+                    "Infistar video currently supports 16:9 and 9:16"
+                )
+        except infistar_video.InfistarVideoError as exc:
+            return _mark_task_failed(task_id, "preflight", str(exc))
 
     if (
         stop_at in {"materials", "video"}
@@ -1850,6 +1998,28 @@ def _run_pipeline(
             "preflight",
             "MuAPI video generation requires a MuAPI API key",
         )
+
+    if stop_at in {"materials", "video"} and params.video_source == "useapi":
+        # Check the token, model and ratio before the script, voice and
+        # subtitles are generated, so a setup error costs nothing.
+        try:
+            if not useapi.is_enabled():
+                raise useapi.UseAPIError(
+                    "useapi.net video generation requires a useapi.net API token"
+                )
+            useapi.check_aspect(useapi.model_id(), params.video_aspect)
+        except useapi.UseAPIError as exc:
+            return _mark_task_failed(task_id, "preflight", str(exc))
+
+    if stop_at in {"materials", "video"} and params.video_source == "useapi_image":
+        try:
+            if not useapi.is_enabled():
+                raise useapi.UseAPIError(
+                    "useapi.net image generation requires a useapi.net API token"
+                )
+            useapi.image_model_id()
+        except useapi.UseAPIError as exc:
+            return _mark_task_failed(task_id, "preflight", str(exc))
 
     if (
         stop_at in {"materials", "video"}
@@ -1940,6 +2110,7 @@ def _run_pipeline(
             return _mark_task_failed(task_id, "preflight", str(exc))
 
     # 1. Generate script
+    generation_progress.stage("script")
     video_script = generate_script(task_id, params)
     # The LLM adapter uses a leading "Error: " as its failure sentinel. A
     # user-provided script may legitimately quote that text anywhere, including
@@ -1965,6 +2136,7 @@ def _run_pipeline(
         )
         return {"script": video_script}
 
+    generation_progress.stage("terms")
     # 2. Generate terms
     video_terms = ""
     if stop_at in {"terms", "materials", "video"} and params.video_source != "local":
@@ -1997,6 +2169,7 @@ def _run_pipeline(
 
     sm.state.update_task(task_id, state=const.TASK_STATE_PROCESSING, progress=20)
 
+    generation_progress.stage("audio")
     # 3. Generate audio
     generate_audio_kwargs = {
         "voice_preview": voice_preview,
@@ -2062,6 +2235,7 @@ def _run_pipeline(
         )
         return {"audio_file": audio_file, "audio_duration": audio_duration}
 
+    generation_progress.stage("subtitle")
     # 4. Generate subtitle
     subtitle_path = generate_subtitle(
         task_id, params, video_script, sub_maker, audio_file
@@ -2084,6 +2258,7 @@ def _run_pipeline(
 
     sm.state.update_task(task_id, state=const.TASK_STATE_PROCESSING, progress=40)
 
+    generation_progress.stage("materials")
     # 5. Get video materials
     step_options = {}
     if video.is_diy_step_mode(params):
@@ -2099,6 +2274,16 @@ def _run_pipeline(
         audio_duration,
         loomloom_video_request=loomloom_video_request,
         **step_options,
+        **(
+            {"codex_image_context": codex_image_context}
+            if codex_image_context is not None
+            else {}
+        ),
+        **(
+            {"jalapeno_video_endpoint": jalapeno_video_endpoint}
+            if jalapeno_video_endpoint is not None
+            else {}
+        ),
     )
     if not downloaded_videos:
         return _mark_task_failed(
@@ -2123,6 +2308,7 @@ def _run_pipeline(
     if type(params.video_concat_mode) is str:
         params.video_concat_mode = VideoConcatMode(params.video_concat_mode)
 
+    generation_progress.stage("rendering")
     # 6. Generate final videos
     partial_results = {}
     try:
@@ -2296,6 +2482,8 @@ def start(
     voxcpm_reference_audio: bytes | None = None,
     voxcpm_prompt_audio: bytes | None = None,
     voxcpm_prompt_text: str = "",
+    jalapeno_video_endpoint: volcengine_seedance.SeedanceEndpoint | None = None,
+    codex_image_context: codex_image.CodexImageContext | None = None,
 ):
     """
     执行任务流水线，并确保未预期异常也会转换成可查询的失败状态。
@@ -2303,27 +2491,38 @@ def start(
     ``allow_server_file_input`` 只供本机 CLI 使用。HTTP API 和 WebUI 必须保持
     默认值，让自定义音频始终受当前任务目录约束。
     """
-    try:
-        return _run_pipeline(
-            task_id,
-            params,
-            stop_at=stop_at,
-            voice_preview=voice_preview,
-            loomloom_video_request=loomloom_video_request,
-            allow_server_file_input=allow_server_file_input,
-            voxcpm_reference_audio=voxcpm_reference_audio,
-            voxcpm_prompt_audio=voxcpm_prompt_audio,
-            voxcpm_prompt_text=voxcpm_prompt_text,
-        )
-    except Exception as exc:
-        logger.exception(
-            f"unexpected task pipeline failure, task_id: {task_id}, error: {exc}"
-        )
-        return _mark_task_failed(
-            task_id,
-            "pipeline",
-            f"{type(exc).__name__}: {exc}",
-        )
+    with generation_progress.task_scope(task_id):
+        try:
+            return _run_pipeline(
+                task_id,
+                params,
+                stop_at=stop_at,
+                voice_preview=voice_preview,
+                loomloom_video_request=loomloom_video_request,
+                allow_server_file_input=allow_server_file_input,
+                voxcpm_reference_audio=voxcpm_reference_audio,
+                voxcpm_prompt_audio=voxcpm_prompt_audio,
+                voxcpm_prompt_text=voxcpm_prompt_text,
+                **(
+                    {"codex_image_context": codex_image_context}
+                    if codex_image_context is not None
+                    else {}
+                ),
+                **(
+                    {"jalapeno_video_endpoint": jalapeno_video_endpoint}
+                    if jalapeno_video_endpoint is not None
+                    else {}
+                ),
+            )
+        except Exception as exc:
+            logger.exception(
+                f"unexpected task pipeline failure, task_id: {task_id}, error: {exc}"
+            )
+            return _mark_task_failed(
+                task_id,
+                "pipeline",
+                f"{type(exc).__name__}: {exc}",
+            )
 
 
 if __name__ == "__main__":
