@@ -667,11 +667,20 @@ if not PUBLIC_URL:
     if not PUBLIC_URL:
         print(cf_log.read_text()[-2000:])
 
+status = {
+    "public_url": PUBLIC_URL,
+    "local_url": f"http://127.0.0.1:{PORT}",
+    "log": str(LOG_PATH),
+    "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+}
+Path("/kaggle/working/tunnel_status.json").write_text(json.dumps(status, indent=2))
+Path("/kaggle/working/tunnel_url.txt").write_text((PUBLIC_URL or "NO_TUNNEL") + "\n")
 print("=" * 72)
 if PUBLIC_URL:
     print("MoneyPrinterTurbo WebUI:", PUBLIC_URL)
 else:
     print("no public tunnel could be opened; use the Kaggle port forward instead")
+print("status file:", "/kaggle/working/tunnel_status.json")
 print("=" * 72)
 """)
 )
