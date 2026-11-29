@@ -743,7 +743,7 @@ class TestVideoService(unittest.TestCase):
             ):
                 output = vd.render_image_zoom_video(image_path, clip_duration=5)
 
-            fallback.assert_called_once_with(image_path, 5)
+            fallback.assert_called_once_with(image_path, 5, vd.ImageMotion.zoom)
             self.assertTrue(output.endswith("fallback.mp4"))
 
     def test_preprocess_video_rejects_material_outside_local_videos(self):

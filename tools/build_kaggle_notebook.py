@@ -1,0 +1,435 @@
+"""Build the Kaggle notebook and kernel metadata for MoneyPrinterTurbo."""
+
+import json
+import sys
+from pathlib import Path
+
+OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "/tmp/mpt-kaggle")
+OUT.mkdir(parents=True, exist_ok=True)
+
+BRANCH = sys.argv[2] if len(sys.argv) > 2 else "codex/kaggle-20261129"
+SECRETS_DATASET = "aitoolpool/mpt-kaggle-secrets"
+
+
+def md(text):
+    return {
+        "cell_type": "markdown",
+        "metadata": {},
+        "source": text.splitlines(keepends=True),
+    }
+
+
+def code(text):
+    return {
+        "cell_type": "code",
+        "execution_count": None,
+        "metadata": {},
+        "outputs": [],
+        "source": text.splitlines(keepends=True),
+    }
+
+
+cells = []
+
+cells.append(
+    md("""# MoneyPrinterTurbo on Kaggle (GPU)
+
+Runs the customized **MoneyPrinterTurbo** (upstream `harry0703/MoneyPrinterTurbo` rebased onto our
+`Bzcasper/MoneyPrinterTurbo` customizations) inside a private Kaggle GPU kernel and exposes the
+Streamlit WebUI through an ngrok tunnel.
+
+What this notebook does:
+
+1. Clones the pinned branch of our fork.
+2. Installs the project in editable mode plus `pyngrok`.
+3. Reads credentials from a private Kaggle dataset (never from the notebook text).
+4. Writes a `config.toml` with a working LLM provider and GPU Whisper settings.
+5. Downloads `faster-whisper` **large-v3** and benchmarks the batched GPU path.
+6. Starts the WebUI and prints the public URL.
+7. Keeps the kernel alive so the tunnel stays up.
+""")
+)
+
+cells.append(md("## 1. Environment check"))
+cells.append(
+    code("""import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+print("Python:", sys.version.split()[0])
+probe = subprocess.run(
+    ["nvidia-smi", "--query-gpu=name,memory.total,driver_version", "--format=csv,noheader"],
+    capture_output=True,
+    text=True,
+)
+print("GPU:", probe.stdout.strip() or probe.stderr.strip() or "none")
+print("ffmpeg:", shutil.which("ffmpeg") or "missing")
+""")
+)
+
+cells.append(md("## 2. Clone our MoneyPrinterTurbo fork"))
+cells.append(
+    code(f'''REPO_DIR = Path("/kaggle/working/MoneyPrinterTurbo")
+REPO_URL = "https://github.com/Bzcasper/MoneyPrinterTurbo.git"
+BRANCH = "{BRANCH}"
+
+if (REPO_DIR / ".git").is_dir():
+    subprocess.run(["git", "-C", str(REPO_DIR), "fetch", "origin", BRANCH], check=True)
+    subprocess.run(["git", "-C", str(REPO_DIR), "checkout", BRANCH], check=True)
+    subprocess.run(["git", "-C", str(REPO_DIR), "reset", "--hard", f"origin/{{BRANCH}}"], check=True)
+else:
+    subprocess.run(
+        ["git", "clone", "--branch", BRANCH, "--single-branch", REPO_URL, str(REPO_DIR)],
+        check=True,
+    )
+
+head = subprocess.run(
+    ["git", "-C", str(REPO_DIR), "log", "-1", "--oneline"], capture_output=True, text=True
+).stdout.strip()
+print("HEAD:", head)
+os.chdir(REPO_DIR)
+''')
+)
+
+cells.append(
+    md("""## 3. Install dependencies
+
+The project is installed in editable mode so the WebUI imports the cloned source. `pyngrok` provides
+the tunnel and `tomli-w` lets the next cell rewrite `config.toml` from the shipped example.
+""")
+)
+cells.append(
+    code("""subprocess.run(
+    [sys.executable, "-m", "pip", "install", "-q", "--upgrade", "pip", "setuptools", "wheel"],
+    check=True,
+)
+subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-e", str(REPO_DIR)], check=True)
+subprocess.run(
+    [sys.executable, "-m", "pip", "install", "-q", "pyngrok", "tomli-w"], check=True
+)
+
+try:
+    import faster_whisper
+
+    print("faster-whisper:", faster_whisper.__version__)
+except Exception as error:  # pragma: no cover - diagnostic only
+    print("faster-whisper import failed:", error)
+
+try:
+    import pyngrok
+
+    print("pyngrok:", pyngrok.__version__)
+except Exception as error:  # pragma: no cover - diagnostic only
+    print("pyngrok import failed:", error)
+""")
+)
+
+cells.append(
+    md(f"""## 4. Load credentials
+
+Credentials come from the private Kaggle dataset `{SECRETS_DATASET}` (`secrets.json`), with a fallback
+to Kaggle notebook secrets. Nothing is printed.
+""")
+)
+cells.append(
+    code(f"""SECRETS_FILE_CANDIDATES = [
+    Path("/kaggle/input/mpt-kaggle-secrets/secrets.json"),
+    Path("/kaggle/input/moneyprinterturbo-kaggle-secrets/secrets.json"),
+    Path("/kaggle/input/mpt-secrets/secrets.json"),
+]
+
+secrets = {{}}
+for candidate in SECRETS_FILE_CANDIDATES:
+    if candidate.is_file():
+        secrets = json.loads(candidate.read_text())
+        print("loaded secrets from", candidate)
+        break
+
+if not secrets:
+    try:
+        from kaggle_secrets import UserSecretsClient
+
+        client = UserSecretsClient()
+        for name in ("ngrok_authtoken", "llm_api_key", "llm_base_url", "llm_model"):
+            try:
+                secrets[name] = client.get_secret(name)
+            except Exception:
+                pass
+        print("loaded secrets from Kaggle notebook secrets")
+    except Exception as error:
+        print("no secrets available:", error)
+
+NGROK_AUTHTOKEN = (secrets.get("ngrok_authtoken") or "").strip()
+LLM_API_KEY = (secrets.get("llm_api_key") or "").strip()
+LLM_BASE_URL = (secrets.get("llm_base_url") or "").strip()
+LLM_MODEL = (secrets.get("llm_model") or "").strip()
+print("ngrok token:", "set" if NGROK_AUTHTOKEN else "MISSING")
+print("llm key:", "set" if LLM_API_KEY else "MISSING", "| model:", LLM_MODEL or "-")
+""")
+)
+
+cells.append(
+    md("""## 5. Write `config.toml`
+
+Starts from the shipped `config.example.toml`, then sets:
+
+* `llm_provider` with the router credentials from the secrets dataset.
+* `subtitle_provider = "whisper"` with **large-v3** on CUDA (`float16`) and batched decoding.
+* Pexels/Pixabay stay empty; paste your own material keys in the WebUI when you need stock footage.
+""")
+)
+cells.append(
+    code("""import tomllib
+
+import tomli_w
+
+config_path = REPO_DIR / "config.toml"
+example_path = REPO_DIR / "config.example.toml"
+
+with example_path.open("rb") as handle:
+    settings = tomllib.load(handle)
+
+app = settings.setdefault("app", {})
+app["llm_provider"] = "oneapi"
+app["oneapi_api_key"] = LLM_API_KEY
+app["oneapi_base_url"] = LLM_BASE_URL or "https://router.bynara.id/v1"
+app["oneapi_model_name"] = LLM_MODEL or "agnes-2.5-flash"
+app["subtitle_provider"] = "whisper"
+app["video_source"] = app.get("video_source") or "pexels"
+app["enable_redis"] = False
+app["endpoint"] = ""
+
+whisper = settings.setdefault("whisper", {})
+whisper["model_size"] = "large-v3"
+whisper["device"] = "cuda"
+whisper["compute_type"] = "float16"
+whisper["batch_size"] = 16
+
+with config_path.open("wb") as handle:
+    tomli_w.dump(settings, handle)
+
+print("wrote", config_path)
+print("llm:", app["llm_provider"], app["oneapi_model_name"], app["oneapi_base_url"])
+print("whisper:", whisper["model_size"], whisper["device"], whisper["compute_type"], "batch", whisper["batch_size"])
+""")
+)
+
+cells.append(
+    md("""## 6. Whisper large-v3: download and benchmark
+
+The model is pulled once into the Kaggle cache. The batched pipeline decodes several VAD chunks in
+parallel, which is what makes large-v3 usable interactively on a single GPU.
+""")
+)
+cells.append(
+    code("""from faster_whisper import BatchedInferencePipeline, WhisperModel
+
+model = WhisperModel("large-v3", device="cuda", compute_type="float16")
+print("large-v3 loaded on cuda/float16")
+""")
+)
+
+cells.append(
+    md("""## 7. End-to-end narration + subtitles smoke test
+
+Synthesizes a short narration with edge-tts (free, no key) and transcribes it with large-v3 in
+batched mode. A working SRT here proves voice + Whisper are wired correctly before the WebUI opens.
+""")
+)
+cells.append(
+    code("""import asyncio
+
+import edge_tts
+
+sample_audio = Path("/kaggle/working/narration-sample.mp3")
+TEXT = (
+    "MoneyPrinterTurbo turns a single prompt into a short video. "
+    "The GPU transcribes this narration with Whisper large version three, "
+    "and the whole pipeline runs inside a Kaggle notebook."
+)
+
+async def synth() -> None:
+    await edge_tts.Communicate(TEXT, "en-US-AriaNeural").save(str(sample_audio))
+
+asyncio.run(synth())
+print("narration:", sample_audio, sample_audio.stat().st_size, "bytes")
+""")
+)
+cells.append(
+    code("""from timeit import default_timer as timer
+
+subtitle_file = Path("/kaggle/working/narration-sample.srt")
+
+pipeline = BatchedInferencePipeline(model=model)
+started = timer()
+segments, info = pipeline.transcribe(
+    str(sample_audio),
+    batch_size=16,
+    word_timestamps=True,
+    vad_filter=True,
+    vad_parameters=dict(min_silence_duration_ms=500),
+)
+segments = list(segments)
+elapsed = timer() - started
+
+print(f"language: {info.language} ({info.language_probability:.2f})")
+print(f"transcribed {len(segments)} segment(s) in {elapsed:.2f}s")
+for segment in segments:
+    print(f"[{segment.start:6.2f} -> {segment.end:6.2f}] {segment.text.strip()}")
+
+lines = []
+for index, segment in enumerate(segments, start=1):
+    def stamp(value):
+        hours, remainder = divmod(value, 3600)
+        minutes, seconds = divmod(remainder, 60)
+        return f"{int(hours):02d}:{int(minutes):02d}:{int(seconds):02d},{int((seconds % 1) * 1000):03d}"
+
+    lines.append(f"{index}\\n{stamp(segment.start)} --> {stamp(segment.end)}\\n{segment.text.strip()}\\n")
+
+subtitle_file.write_text("\\n".join(lines), encoding="utf-8")
+print("wrote", subtitle_file)
+""")
+)
+
+cells.append(
+    md("""## 8. Start the WebUI and the ngrok tunnel
+
+Streamlit runs on port 8501. The cell waits for the health endpoint, opens a tunnel, and prints the
+public URL. Keep the kernel running (next cell) while you use the WebUI.
+""")
+)
+cells.append(
+    code("""from pyngrok import ngrok
+
+PORT = 8501
+LOG_PATH = Path("/kaggle/working/webui.log")
+
+ngrok.kill()
+if not NGROK_AUTHTOKEN:
+    raise RuntimeError("ngrok authtoken missing; add it to the secrets dataset")
+
+ngrok.set_auth_token(NGROK_AUTHTOKEN)
+
+previous = globals().get("streamlit_proc")
+if previous is not None and previous.poll() is None:
+    previous.terminate()
+    previous.wait(timeout=30)
+
+env = dict(os.environ, STREAMLIT_SERVER_PORT=str(PORT), STREAMLIT_SERVER_HEADLESS="true")
+log_handle = LOG_PATH.open("w")
+streamlit_proc = subprocess.Popen(
+    [
+        sys.executable,
+        "-m",
+        "streamlit",
+        "run",
+        "webui/Main.py",
+        "--server.port",
+        str(PORT),
+        "--server.address",
+        "0.0.0.0",
+        "--server.headless",
+        "true",
+        "--browser.gatherUsageStats",
+        "false",
+    ],
+    cwd=str(REPO_DIR),
+    env=env,
+    stdout=log_handle,
+    stderr=subprocess.STDOUT,
+)
+print("streamlit pid:", streamlit_proc.pid)
+""")
+)
+cells.append(
+    code("""from urllib.error import URLError
+from urllib.request import urlopen
+
+deadline = time.time() + 180
+ready = False
+while time.time() < deadline:
+    if streamlit_proc.poll() is not None:
+        print(LOG_PATH.read_text()[-4000:])
+        raise RuntimeError("streamlit exited during startup")
+    try:
+        with urlopen(f"http://127.0.0.1:{PORT}/_stcore/health", timeout=5) as response:
+            if response.status == 200:
+                ready = True
+                break
+    except (URLError, OSError):
+        pass
+    time.sleep(2)
+
+if not ready:
+    print(LOG_PATH.read_text()[-4000:])
+    raise RuntimeError("streamlit did not become healthy in time")
+
+tunnel = ngrok.connect(PORT, "http")
+PUBLIC_URL = tunnel.public_url
+print("=" * 72)
+print("MoneyPrinterTurbo WebUI:", PUBLIC_URL)
+print("=" * 72)
+""")
+)
+
+cells.append(
+    md("""## 9. Keep the kernel alive
+
+Kaggle stops the kernel when the notebook finishes, which would kill Streamlit and the tunnel. This
+cell heartbeats until the session limit. Interrupt the kernel to shut everything down.
+""")
+)
+cells.append(
+    code("""while True:
+    if streamlit_proc.poll() is not None:
+        print("streamlit stopped; recent log:")
+        print(LOG_PATH.read_text()[-2000:])
+        break
+    print(time.strftime("%H:%M:%S"), "alive |", PUBLIC_URL, flush=True)
+    time.sleep(60)
+""")
+)
+
+notebook = {
+    "cells": cells,
+    "metadata": {
+        "kernelspec": {
+            "display_name": "Python 3",
+            "language": "python",
+            "name": "python3",
+        },
+        "language_info": {"name": "python", "version": "3.11"},
+    },
+    "nbformat": 4,
+    "nbformat_minor": 5,
+}
+
+name = "MoneyPrinterTurbo_Kaggle.ipynb"
+(OUT / name).write_text(
+    json.dumps(notebook, indent=1, ensure_ascii=False) + "\n", encoding="utf-8"
+)
+
+metadata = {
+    "id": "aitoolpool/moneyprinterturbo-kaggle",
+    "title": "MoneyPrinterTurbo Kaggle",
+    "code_file": name,
+    "language": "python",
+    "kernel_type": "notebook",
+    "is_private": True,
+    "enable_gpu": True,
+    "enable_tpu": False,
+    "enable_internet": True,
+    "keywords": ["moneyprinterturbo", "whisper", "streamlit"],
+    "dataset_sources": [SECRETS_DATASET],
+    "competition_sources": [],
+    "kernel_sources": [],
+    "model_sources": [],
+}
+(OUT / "kernel-metadata.json").write_text(
+    json.dumps(metadata, indent=2) + "\n", encoding="utf-8"
+)
+print("wrote", OUT / name, "and kernel-metadata.json")
