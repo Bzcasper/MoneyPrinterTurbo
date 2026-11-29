@@ -279,7 +279,7 @@ import importlib.util
 
 
 def preload_cuda_libs():
-    """Preload CUDA libs so ctranslate2 can dlopen them in this process."""
+    '''Preload CUDA libs so ctranslate2 can dlopen them in this process.'''
     patterns = [
         "/usr/local/cuda*/targets/*/lib/libcublas.so.*",
         "/usr/local/cuda*/targets/*/lib/libcublasLt.so.*",
