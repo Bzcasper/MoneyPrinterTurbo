@@ -279,27 +279,50 @@ import importlib.util
 
 
 def preload_cuda_libs():
+    """Preload CUDA libs so ctranslate2 can dlopen them in this process."""
     patterns = [
-        "/usr/local/cuda*/lib*/libcublas.so.*",
         "/usr/local/cuda*/targets/*/lib/libcublas.so.*",
+        "/usr/local/cuda*/targets/*/lib/libcublasLt.so.*",
+        "/usr/local/cuda*/lib*/libcublas.so.*",
+        "/usr/local/cuda*/lib*/libcublasLt.so.*",
         "/usr/lib/*-linux-gnu/libcublas.so.*",
+        "/usr/lib/*-linux-gnu/libcublasLt.so.*",
     ]
-    for spec_name in ("nvidia.cublas.lib", "nvidia.cudnn.lib", "nvidia.cuda_runtime.lib"):
+    for spec_name in (
+        "nvidia.cublas.lib",
+        "nvidia.cudnn.lib",
+        "nvidia.cuda_runtime.lib",
+        "nvidia.cuda_nvrtc.lib",
+    ):
         spec = importlib.util.find_spec(spec_name)
         if spec and spec.submodule_search_locations:
             for location in spec.submodule_search_locations:
-                patterns.append(str(Path(location) / "libcublas.so.*"))
-                patterns.append(str(Path(location) / "*.so.*"))
-    loaded = []
+                patterns.append(str(Path(location) / "*.so*"))
+    candidates = []
     for pattern in patterns:
-        for path in sorted(glob.glob(pattern)):
-            if "libcublas.so.12" in path or "libcublasLt.so.12" in path:
-                try:
-                    ctypes.CDLL(path, mode=ctypes.RTLD_GLOBAL)
-                    loaded.append(Path(path).name)
-                except OSError:
-                    pass
-    return sorted(set(loaded))
+        candidates.extend(glob.glob(pattern))
+    # Load Lt before base cublas; load any other nvidia .so.12 as best-effort.
+    def priority(path):
+        name = Path(path).name
+        if "cublasLt" in name:
+            return (0, name)
+        if "libcublas.so" in name:
+            return (1, name)
+        if ".so.12" in name or ".so.11" in name:
+            return (2, name)
+        return (3, name)
+
+    loaded = []
+    for path in sorted(set(candidates), key=priority):
+        name = Path(path).name
+        if not any(token in name for token in ("cublas", "cudnn", "nvrtc", "cufft", "curand")):
+            continue
+        try:
+            ctypes.CDLL(path, mode=ctypes.RTLD_GLOBAL)
+            loaded.append(name)
+        except OSError:
+            pass
+    return loaded
 
 
 preloaded = preload_cuda_libs()
