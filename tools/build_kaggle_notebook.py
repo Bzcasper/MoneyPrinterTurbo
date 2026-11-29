@@ -54,6 +54,7 @@ cells.append(md("## 1. Environment check"))
 cells.append(
     code("""import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -73,17 +74,30 @@ print("ffmpeg:", shutil.which("ffmpeg") or "missing")
 
 cells.append(md("## 2. Clone our MoneyPrinterTurbo fork"))
 cells.append(
-    code(f'''REPO_DIR = Path("/kaggle/working/MoneyPrinterTurbo")
+    code(f'''# Cloned outside /kaggle/working so the large git pack never ends up in the
+# notebook output that `kaggle kernels output` has to download.
+REPO_DIR = Path("/kaggle/temp/MoneyPrinterTurbo")
 REPO_URL = "https://github.com/Bzcasper/MoneyPrinterTurbo.git"
 BRANCH = "{BRANCH}"
 
 if (REPO_DIR / ".git").is_dir():
-    subprocess.run(["git", "-C", str(REPO_DIR), "fetch", "origin", BRANCH], check=True)
-    subprocess.run(["git", "-C", str(REPO_DIR), "checkout", BRANCH], check=True)
-    subprocess.run(["git", "-C", str(REPO_DIR), "reset", "--hard", f"origin/{{BRANCH}}"], check=True)
+    subprocess.run(
+        ["git", "-C", str(REPO_DIR), "fetch", "--depth", "1", "origin", BRANCH], check=True
+    )
+    subprocess.run(["git", "-C", str(REPO_DIR), "checkout", "-f", "FETCH_HEAD"], check=True)
 else:
     subprocess.run(
-        ["git", "clone", "--branch", BRANCH, "--single-branch", REPO_URL, str(REPO_DIR)],
+        [
+            "git",
+            "clone",
+            "--depth",
+            "1",
+            "--branch",
+            BRANCH,
+            "--single-branch",
+            REPO_URL,
+            str(REPO_DIR),
+        ],
         check=True,
     )
 
@@ -234,14 +248,41 @@ print("large-v3 loaded on cuda/float16")
 )
 
 cells.append(
-    md("""## 7. End-to-end narration + subtitles smoke test
+    md("""## 7. LLM check
+
+Confirms the router credentials work by generating a one-paragraph script. Failure here is reported but
+does not stop the notebook: the WebUI still runs, and you can pick a different provider in the sidebar.
+""")
+)
+cells.append(
+    code("""try:
+    from app.services import llm
+
+    probe = llm.generate_script(
+        video_subject="why short videos win on mobile",
+        language="en",
+        paragraph_number=1,
+    )
+    print("llm ok:", probe[:300])
+except Exception as error:  # noqa: BLE001 - diagnostic only
+    print("llm failed:", type(error).__name__, error)
+""")
+)
+
+cells.append(
+    md("""## 8. End-to-end narration + subtitles smoke test
 
 Synthesizes a short narration with edge-tts (free, no key) and transcribes it with large-v3 in
 batched mode. A working SRT here proves voice + Whisper are wired correctly before the WebUI opens.
+
+Kaggle executes notebooks with papermill inside a running asyncio loop, so `asyncio.run()` raises
+`RuntimeError: asyncio.run() cannot be called from a running event loop`. The coroutine is driven in a
+worker thread instead, which works both under papermill and interactively.
 """)
 )
 cells.append(
     code("""import asyncio
+import threading
 
 import edge_tts
 
@@ -252,10 +293,26 @@ TEXT = (
     "and the whole pipeline runs inside a Kaggle notebook."
 )
 
-async def synth() -> None:
-    await edge_tts.Communicate(TEXT, "en-US-AriaNeural").save(str(sample_audio))
 
-asyncio.run(synth())
+def run_coroutine(coro):
+    \"\"\"Run a coroutine even when the caller already sits inside an event loop.\"\"\"
+    outcome = {}
+
+    def runner():
+        try:
+            outcome["value"] = asyncio.run(coro)
+        except BaseException as error:  # noqa: BLE001 - surfaced to the caller
+            outcome["error"] = error
+
+    thread = threading.Thread(target=runner, daemon=True)
+    thread.start()
+    thread.join()
+    if "error" in outcome:
+        raise outcome["error"]
+    return outcome.get("value")
+
+
+run_coroutine(edge_tts.Communicate(TEXT, "en-US-AriaNeural").save(str(sample_audio)))
 print("narration:", sample_audio, sample_audio.stat().st_size, "bytes")
 """)
 )
@@ -296,23 +353,126 @@ print("wrote", subtitle_file)
 )
 
 cells.append(
-    md("""## 8. Start the WebUI and the ngrok tunnel
+    md("""## 9. Generate a real video, headless
 
-Streamlit runs on port 8501. The cell waits for the health endpoint, opens a tunnel, and prints the
-public URL. Keep the kernel running (next cell) while you use the WebUI.
+Runs the whole pipeline through the CLI with **no paid material API**: four clips are rendered locally
+with ffmpeg, then the script, TTS, Whisper subtitles and final render all run on the GPU. The output is
+copied to `/kaggle/working` so it shows up in the notebook output.
 """)
 )
 cells.append(
-    code("""from pyngrok import ngrok
+    code("""demo_dir = Path("/kaggle/working/demo-materials")
+demo_dir.mkdir(parents=True, exist_ok=True)
 
-PORT = 8501
+# (name, color pair, hue shift). `gradients` needs ffmpeg >= 5; the fallbacks work on older builds.
+CLIPS = [
+    ("aurora", "0x1b2a6b", "0x6b1b5a", 0),
+    ("sunrise", "0xff7a18", "0x8b1a1a", 30),
+    ("ocean", "0x0f5c6b", "0x123f6b", 180),
+    ("forest", "0x1d5c2e", "0x0b2f18", 90),
+]
+
+
+def render_clip(target, start, end, hue):
+    attempts = [
+        [
+            "-f", "lavfi",
+            "-i", f"gradients=s=1080x1920:c0={start}:c1={end}:d=8:speed=0.05",
+            "-vf", "noise=alls=8:allf=t+u,format=yuv420p",
+        ],
+        [
+            "-f", "lavfi",
+            "-i", "mandelbrot=s=1080x1920:rate=30",
+            "-vf", f"hue=h={hue},gblur=sigma=12,noise=alls=6:allf=t+u,format=yuv420p",
+        ],
+        [
+            "-f", "lavfi",
+            "-i", "testsrc2=s=1080x1920:rate=30",
+            "-vf", f"hue=h={hue},gblur=sigma=16,format=yuv420p",
+        ],
+    ]
+    last_error = None
+    for args in attempts:
+        result = subprocess.run(
+            ["ffmpeg", "-y", "-loglevel", "error", *args, "-t", "8", "-r", "30",
+             "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", str(target)],
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode == 0 and target.exists() and target.stat().st_size > 1000:
+            return args[args.index("-i") + 1].split("=")[0]
+        last_error = result.stderr[-300:]
+    raise RuntimeError(f"could not render {target}: {last_error}")
+
+
+clip_paths = []
+for index, (name, start, end, hue) in enumerate(CLIPS):
+    target = demo_dir / f"{index:02d}-{name}.mp4"
+    if not target.exists() or target.stat().st_size < 1000:
+        source = render_clip(target, start, end, hue)
+        print(f"rendered {target.name} from {source}")
+    clip_paths.append(str(target))
+
+print("materials:", len(clip_paths))
+""")
+)
+cells.append(
+    code("""DEMO_SCRIPT = (
+    "Four colours drift across the frame like weather moving over a city. "
+    "A gradient turns into an ocean, then into forest light. "
+    "Every frame here was rendered on a free Kaggle GPU, with Whisper writing the subtitles."
+)
+
+env = dict(os.environ)
+env["PYTHONPATH"] = str(REPO_DIR)
+generation = subprocess.run(
+    [
+        sys.executable, "cli.py",
+        "--video-subject", "abstract gradient motion",
+        "--video-script", DEMO_SCRIPT,
+        "--video-terms", "gradient,abstract,light,color,motion",
+        "--video-source", "local",
+        "--video-materials", ",".join(clip_paths),
+        "--video-aspect", "9:16",
+        "--video-clip-duration", "3",
+        "--stop-at", "video",
+    ],
+    cwd=str(REPO_DIR),
+    env=env,
+    capture_output=True,
+    text=True,
+)
+print(generation.stdout[-3000:])
+print(generation.stderr[-2000:])
+print("cli exit:", generation.returncode)
+""")
+)
+cells.append(
+    code("""produced = sorted(
+    (REPO_DIR / "storage" / "tasks").rglob("*.mp4"),
+    key=lambda path: path.stat().st_mtime,
+    reverse=True,
+)
+if produced:
+    demo_video = Path("/kaggle/working/demo-video.mp4")
+    demo_video.write_bytes(produced[0].read_bytes())
+    print("demo video:", demo_video, f"{demo_video.stat().st_size / 1e6:.1f} MB")
+    print("source:", produced[0])
+else:
+    print("no mp4 produced; check the CLI output above")
+""")
+)
+
+cells.append(
+    md("""## 10. Start the WebUI and a public tunnel
+
+Streamlit runs on port 8501. The tunnel tries ngrok first (token from the secrets dataset) and falls
+back to a Cloudflare quick tunnel, which needs no account. The public URL is printed either way.
+""")
+)
+cells.append(
+    code("""PORT = 8501
 LOG_PATH = Path("/kaggle/working/webui.log")
-
-ngrok.kill()
-if not NGROK_AUTHTOKEN:
-    raise RuntimeError("ngrok authtoken missing; add it to the secrets dataset")
-
-ngrok.set_auth_token(NGROK_AUTHTOKEN)
 
 previous = globals().get("streamlit_proc")
 if previous is not None and previous.poll() is None:
@@ -323,19 +483,11 @@ env = dict(os.environ, STREAMLIT_SERVER_PORT=str(PORT), STREAMLIT_SERVER_HEADLES
 log_handle = LOG_PATH.open("w")
 streamlit_proc = subprocess.Popen(
     [
-        sys.executable,
-        "-m",
-        "streamlit",
-        "run",
-        "webui/Main.py",
-        "--server.port",
-        str(PORT),
-        "--server.address",
-        "0.0.0.0",
-        "--server.headless",
-        "true",
-        "--browser.gatherUsageStats",
-        "false",
+        sys.executable, "-m", "streamlit", "run", "webui/Main.py",
+        "--server.port", str(PORT),
+        "--server.address", "0.0.0.0",
+        "--server.headless", "true",
+        "--browser.gatherUsageStats", "false",
     ],
     cwd=str(REPO_DIR),
     env=env,
@@ -349,7 +501,7 @@ cells.append(
     code("""from urllib.error import URLError
 from urllib.request import urlopen
 
-deadline = time.time() + 180
+deadline = time.time() + 300
 ready = False
 while time.time() < deadline:
     if streamlit_proc.poll() is not None:
@@ -367,17 +519,64 @@ while time.time() < deadline:
 if not ready:
     print(LOG_PATH.read_text()[-4000:])
     raise RuntimeError("streamlit did not become healthy in time")
+print("streamlit is healthy on port", PORT)
+""")
+)
+cells.append(
+    code("""PUBLIC_URL = None
 
-tunnel = ngrok.connect(PORT, "http")
-PUBLIC_URL = tunnel.public_url
+try:
+    from pyngrok import ngrok
+
+    if not NGROK_AUTHTOKEN:
+        raise RuntimeError("no ngrok authtoken in the secrets dataset")
+    ngrok.kill()
+    ngrok.set_auth_token(NGROK_AUTHTOKEN)
+    tunnel = ngrok.connect(PORT, "http")
+    PUBLIC_URL = tunnel.public_url
+    print("tunnel: ngrok")
+except Exception as error:  # noqa: BLE001 - fall back to Cloudflare
+    print("ngrok unavailable:", error)
+
+if not PUBLIC_URL:
+    cloudflared = Path("/kaggle/working/cloudflared")
+    if not cloudflared.exists():
+        subprocess.run(
+            [
+                "wget", "-q", "-O", str(cloudflared),
+                "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64",
+            ],
+            check=True,
+        )
+        cloudflared.chmod(0o755)
+    cf_log = Path("/kaggle/working/cloudflared.log")
+    cf_handle = cf_log.open("w")
+    cf_proc = subprocess.Popen(
+        [str(cloudflared), "tunnel", "--url", f"http://127.0.0.1:{PORT}", "--no-autoupdate"],
+        stdout=cf_handle,
+        stderr=subprocess.STDOUT,
+    )
+    for _ in range(60):
+        time.sleep(2)
+        match = re.search(r"https://[-a-z0-9]+\\.trycloudflare\\.com", cf_log.read_text())
+        if match:
+            PUBLIC_URL = match.group(0)
+            print("tunnel: cloudflared")
+            break
+    if not PUBLIC_URL:
+        print(cf_log.read_text()[-2000:])
+
 print("=" * 72)
-print("MoneyPrinterTurbo WebUI:", PUBLIC_URL)
+if PUBLIC_URL:
+    print("MoneyPrinterTurbo WebUI:", PUBLIC_URL)
+else:
+    print("no public tunnel could be opened; use the Kaggle port forward instead")
 print("=" * 72)
 """)
 )
 
 cells.append(
-    md("""## 9. Keep the kernel alive
+    md("""## 11. Keep the kernel alive
 
 Kaggle stops the kernel when the notebook finishes, which would kill Streamlit and the tunnel. This
 cell heartbeats until the session limit. Interrupt the kernel to shut everything down.
@@ -389,7 +588,7 @@ cells.append(
         print("streamlit stopped; recent log:")
         print(LOG_PATH.read_text()[-2000:])
         break
-    print(time.strftime("%H:%M:%S"), "alive |", PUBLIC_URL, flush=True)
+    print(time.strftime("%H:%M:%S"), "alive |", PUBLIC_URL or "-", flush=True)
     time.sleep(60)
 """)
 )
