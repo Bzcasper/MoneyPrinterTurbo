@@ -226,9 +226,42 @@ whisper["batch_size"] = 16
 with config_path.open("wb") as handle:
     tomli_w.dump(settings, handle)
 
+# The app config is loaded at import time. Patch the in-memory config so later
+# cells in this same kernel see the credentials we just wrote.
+try:
+    from app.config import config as app_cfg
+
+    app_cfg.app.update(
+        {
+            "llm_provider": app["llm_provider"],
+            "oneapi_api_key": app["oneapi_api_key"],
+            "oneapi_base_url": app["oneapi_base_url"],
+            "oneapi_model_name": app["oneapi_model_name"],
+            "subtitle_provider": app["subtitle_provider"],
+            "enable_redis": False,
+        }
+    )
+    print("patched in-memory app config")
+except Exception as error:  # noqa: BLE001 - diagnostic only
+    print("config patch skipped:", error)
+
 print("wrote", config_path)
-print("llm:", app["llm_provider"], app["oneapi_model_name"], app["oneapi_base_url"])
-print("whisper:", whisper["model_size"], whisper["device"], whisper["compute_type"], "batch", whisper["batch_size"])
+print(
+    "llm:",
+    app["llm_provider"],
+    app["oneapi_model_name"],
+    app["oneapi_base_url"],
+    "| key set:",
+    bool(app["oneapi_api_key"]),
+)
+print(
+    "whisper:",
+    whisper["model_size"],
+    whisper["device"],
+    whisper["compute_type"],
+    "batch",
+    whisper["batch_size"],
+)
 """)
 )
 
@@ -240,10 +273,47 @@ parallel, which is what makes large-v3 usable interactively on a single GPU.
 """)
 )
 cells.append(
-    code("""from faster_whisper import BatchedInferencePipeline, WhisperModel
+    code("""import ctypes
+import glob
+import importlib.util
 
-model = WhisperModel("large-v3", device="cuda", compute_type="float16")
-print("large-v3 loaded on cuda/float16")
+
+def preload_cuda_libs():
+    patterns = [
+        "/usr/local/cuda*/lib*/libcublas.so.*",
+        "/usr/local/cuda*/targets/*/lib/libcublas.so.*",
+        "/usr/lib/*-linux-gnu/libcublas.so.*",
+    ]
+    for spec_name in ("nvidia.cublas.lib", "nvidia.cudnn.lib", "nvidia.cuda_runtime.lib"):
+        spec = importlib.util.find_spec(spec_name)
+        if spec and spec.submodule_search_locations:
+            for location in spec.submodule_search_locations:
+                patterns.append(str(Path(location) / "libcublas.so.*"))
+                patterns.append(str(Path(location) / "*.so.*"))
+    loaded = []
+    for pattern in patterns:
+        for path in sorted(glob.glob(pattern)):
+            if "libcublas.so.12" in path or "libcublasLt.so.12" in path:
+                try:
+                    ctypes.CDLL(path, mode=ctypes.RTLD_GLOBAL)
+                    loaded.append(Path(path).name)
+                except OSError:
+                    pass
+    return sorted(set(loaded))
+
+
+preloaded = preload_cuda_libs()
+print("preloaded cuda libs:", preloaded or "(none found)")
+
+from faster_whisper import BatchedInferencePipeline, WhisperModel
+
+try:
+    model = WhisperModel("large-v3", device="cuda", compute_type="float16")
+    print("large-v3 loaded on cuda/float16")
+except Exception as error:  # noqa: BLE001 - fall back to CPU
+    print("cuda load failed, falling back to cpu/int8:", error)
+    model = WhisperModel("large-v3", device="cpu", compute_type="int8")
+    print("large-v3 loaded on cpu/int8")
 """)
 )
 
@@ -263,7 +333,10 @@ cells.append(
         language="en",
         paragraph_number=1,
     )
-    print("llm ok:", probe[:300])
+    if probe and probe.strip():
+        print("llm ok:", probe[:300])
+    else:
+        print("llm returned empty script; check llm_api_key/llm_base_url in the secrets dataset")
 except Exception as error:  # noqa: BLE001 - diagnostic only
     print("llm failed:", type(error).__name__, error)
 """)
@@ -321,34 +394,39 @@ cells.append(
 
 subtitle_file = Path("/kaggle/working/narration-sample.srt")
 
-pipeline = BatchedInferencePipeline(model=model)
-started = timer()
-segments, info = pipeline.transcribe(
-    str(sample_audio),
-    batch_size=16,
-    word_timestamps=True,
-    vad_filter=True,
-    vad_parameters=dict(min_silence_duration_ms=500),
-)
-segments = list(segments)
-elapsed = timer() - started
+try:
+    pipeline = BatchedInferencePipeline(model=model)
+    started = timer()
+    segments, info = pipeline.transcribe(
+        str(sample_audio),
+        batch_size=16,
+        word_timestamps=True,
+        vad_filter=True,
+        vad_parameters=dict(min_silence_duration_ms=500),
+    )
+    segments = list(segments)
+    elapsed = timer() - started
 
-print(f"language: {info.language} ({info.language_probability:.2f})")
-print(f"transcribed {len(segments)} segment(s) in {elapsed:.2f}s")
-for segment in segments:
-    print(f"[{segment.start:6.2f} -> {segment.end:6.2f}] {segment.text.strip()}")
+    print(f"language: {info.language} ({info.language_probability:.2f})")
+    print(f"transcribed {len(segments)} segment(s) in {elapsed:.2f}s")
+    for segment in segments:
+        print(f"[{segment.start:6.2f} -> {segment.end:6.2f}] {segment.text.strip()}")
 
-lines = []
-for index, segment in enumerate(segments, start=1):
-    def stamp(value):
-        hours, remainder = divmod(value, 3600)
-        minutes, seconds = divmod(remainder, 60)
-        return f"{int(hours):02d}:{int(minutes):02d}:{int(seconds):02d},{int((seconds % 1) * 1000):03d}"
+    lines = []
+    for index, segment in enumerate(segments, start=1):
+        def stamp(value):
+            hours, remainder = divmod(value, 3600)
+            minutes, seconds = divmod(remainder, 60)
+            return f"{int(hours):02d}:{int(minutes):02d}:{int(seconds):02d},{int((seconds % 1) * 1000):03d}"
 
-    lines.append(f"{index}\\n{stamp(segment.start)} --> {stamp(segment.end)}\\n{segment.text.strip()}\\n")
+        lines.append(
+            f"{index}\\n{stamp(segment.start)} --> {stamp(segment.end)}\\n{segment.text.strip()}\\n"
+        )
 
-subtitle_file.write_text("\\n".join(lines), encoding="utf-8")
-print("wrote", subtitle_file)
+    subtitle_file.write_text("\\n".join(lines), encoding="utf-8")
+    print("wrote", subtitle_file)
+except Exception as error:  # noqa: BLE001 - keep notebook alive
+    print("whisper smoke test failed:", type(error).__name__, error)
 """)
 )
 
