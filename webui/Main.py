@@ -95,6 +95,12 @@ st.set_page_config(
 )
 
 
+from webui.access_control import require_login
+from webui.quality_review import render_efficiency_status
+
+require_login()
+render_efficiency_status()
+
 # Streamlit 1.59 会在页面右上角默认展示 Deploy、skills nudge 等平台入口。
 # MoneyPrinterTurbo 是面向终端用户的本地工具，这些入口会造成顶部大块空白，
 # 也会让新用户误以为需要安装额外组件。这里统一隐藏 Streamlit 平台工具栏，
@@ -2230,6 +2236,10 @@ def _render_generation_task_snapshot(task_id, task):
 
     if state == const.TASK_STATE_COMPLETE:
         st.success(tr("Video Generation Completed"))
+    if task.get("twelvelabs_review"):
+        from webui.quality_review import render_quality_reviews
+
+        render_quality_reviews(task["twelvelabs_review"])
     metadata = task.get("publishing_metadata")
     if isinstance(metadata, Mapping) and metadata:
         with st.expander(tr("Beat Publishing Metadata"), expanded=True):
