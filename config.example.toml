@@ -94,7 +94,7 @@ tls_verify = true
 
 # Available values: "pexels", "pixabay", "coverr", "aigei", "wavespeed",
 # "volcengine_seedance", "ofox", "metaso_minimax", "muapi", "useapi",
-# "loomloom", "openai_image", "useapi_image", "infistar", "local".
+# "loomloom", "openai_image", "useapi_image", "infistar", "firefly", "local".
 # "wavespeed" generates brand-new clips with WaveSpeed AI text-to-video models
 # instead of searching stock footage; generation is billed per request.
 # "loomloom" is a paid Shengsuan Cloud source and requires explicit
@@ -303,6 +303,32 @@ openai_image_size = ""
 # placeholder to inject the keyword; leave empty to send terms as-is.
 # Example: "cinematic photo of {term}, photorealistic, high detail"
 openai_image_prompt_template = ""
+
+# Adobe Firefly text-to-image material source ("firefly"). Images are
+# generated through a self-hosted n8n webhook ("Firefly Private Web
+# Generation API" workflow) which holds the Adobe user session, runs the
+# fair-use preflight, and polls the async job. Set the full webhook URL,
+# for example "http://localhost:5678/webhook/firefly-provider-generate".
+# Like openai_image, images are generated on demand (one per script keyword)
+# and rendered into short zoom-effect video clips. Firefly fair use is
+# currently unlimited (0 credits), but each image takes minutes to generate.
+firefly_webhook_url = ""
+# Optional bearer token for webhook authentication; empty sends no auth header.
+# Configure matching header authentication on your webhook when using a token.
+firefly_webhook_token = ""
+# Simultaneous image requests (1-4). Default 1 preserves serial generation.
+firefly_concurrency = 1
+# Text-to-image model requested from the n8n chain. The chain maps these names
+# onto Adobe model IDs and returns the resolved model_key. Only the models
+# listed here have been verified under unlimited fair use (0 credits):
+# firefly-image-5, gpt-image-1, gpt-image-1.5, nano-banana-pro, flux-2-pro,
+# ideogram-3. Any other value is passed through unchanged.
+firefly_image_model = "firefly-image-5"
+# Optional prompt template applied to every search term. Use the "{term}"
+# placeholder to inject the keyword; leave empty to use the same cinematic
+# default as openai_image.
+# Example: "cinematic photo of {term}, photorealistic, high detail"
+firefly_prompt_template = ""
 
 # Optional TwelveLabs integration for semantic material ranking and video QA.
 # Install the optional dependency with: uv sync --extra twelvelabs
@@ -816,6 +842,9 @@ model_size = "large-v3"
 # "float16" or "int8_float16" for CUDA.
 device = "cpu"
 compute_type = "int8"
+# Batched decoding: 0 keeps the sequential path; 8-16 transcribes several
+# VAD chunks in parallel and is much faster on a GPU at the same quality.
+batch_size = 0
 # Optional prompt that biases Whisper's decoder toward specific vocabulary
 # (brand names, technical terms). Passed as initial_prompt to transcribe().
 # Leave empty to disable.
@@ -983,3 +1012,24 @@ open_task_folder_on_completion = true
 # subtitle_background_enabled = false
 # subtitle_background_color = "#000000"
 # rounded_subtitle_background = false
+
+# Optional per-vertical Upload-Post bindings. Blank fields inherit the global
+# profile, generated metadata and YouTube privacy. Templates support {subject},
+# {title}, {description}, {hashtags}, {vertical}, {bpm}, {key}, {genre}, {lease_url}.
+[app.upload_post_verticals.diy]
+username = ""
+title_template = ""
+description_template = ""
+youtube_privacy_status = ""
+
+[app.upload_post_verticals.type_beat]
+username = ""
+title_template = ""
+description_template = ""
+youtube_privacy_status = ""
+
+[app.upload_post_verticals.jewelry]
+username = ""
+title_template = ""
+description_template = ""
+youtube_privacy_status = ""

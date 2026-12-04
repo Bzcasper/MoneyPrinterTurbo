@@ -38,8 +38,10 @@ from app.services import (
     subtitle,
     task_artifacts,
     twelvelabs,
+    twelvelabs_qa,
     useapi,
     video,
+    verticals,
     volcengine_seedance,
     voice,
 )
@@ -109,12 +111,28 @@ _VIDEO_MUSIC_PROVIDERS = {
 }
 
 
-_SUPPORTED_VIDEO_SOURCES = frozenset({
-    "pexels", "pixabay", "coverr", "aigei", "local", "wavespeed",
-    "volcengine_seedance", "ofox", "metaso_minimax", "muapi", "useapi",
-    "loomloom", "openai_image", "codex_image", "useapi_image", "infistar",
-    "jalapeno",
-})
+_SUPPORTED_VIDEO_SOURCES = frozenset(
+    {
+        "pexels",
+        "pixabay",
+        "coverr",
+        "aigei",
+        "local",
+        "wavespeed",
+        "volcengine_seedance",
+        "ofox",
+        "metaso_minimax",
+        "muapi",
+        "useapi",
+        "loomloom",
+        "openai_image",
+        "codex_image",
+        "useapi_image",
+        "infistar",
+        "jalapeno",
+        "firefly",
+    }
+)
 
 
 def _get_video_music_prompt(params: VideoParams) -> str:
@@ -408,13 +426,22 @@ def _mark_task_failed(
     # return value used by the CLI. These fields are reset before a new attempt.
     failure_details = {
         key: existing_task[key]
-        for key in ("error_key", "error_params", "videos", "combined_videos", "warnings", "failed_video_index",
-                    "generation_activity", "generation_started_at", "generation_submitted_at")
+        for key in (
+            "error_key",
+            "error_params",
+            "videos",
+            "combined_videos",
+            "warnings",
+            "failed_video_index",
+            "generation_activity",
+            "generation_started_at",
+            "generation_submitted_at",
+        )
         if existing_task and key in existing_task
     }
-    failure_details.update({
-        key: value for key, value in dict(details or {}).items() if key not in failure
-    })
+    failure_details.update(
+        {key: value for key, value in dict(details or {}).items() if key not in failure}
+    )
     failure.update(failure_details)
     fields = {key: value for key, value in failure.items() if key != "task_id"}
     for attempt in range(_TASK_FAILURE_STATE_WRITE_ATTEMPTS):
@@ -490,6 +517,17 @@ def generate_script(task_id, params):
     return video_script
 
 
+def _materials_follow_script(params) -> bool:
+    return (
+        params.match_materials_to_script
+        or video.is_diy_step_mode(params)
+        or (
+            params.video_source == "firefly"
+            and (params.firefly_scene_prompts or params.firefly_hero_shot)
+        )
+    )
+
+
 def generate_terms(task_id, params, video_script):
     logger.info("\n\n## generating video terms")
     video_terms = params.video_terms
@@ -497,21 +535,51 @@ def generate_terms(task_id, params, video_script):
         # 开启素材按文案顺序匹配后，关键词本身也必须按脚本叙事顺序生成；
         # 否则后续即使顺序下载和顺序拼接，也只能复用一组全局主题词，
         # 无法改善“后面内容的画面提前出现”的问题。
+        terms_prompt = (
+            verticals.get_vertical(params.content_vertical)["terms_prompt"]
+            if params.video_source == "firefly"
+            else ""
+        )
+        terms_options = {"terms_prompt": terms_prompt} if terms_prompt else {}
+        params.firefly_scene_prompts = bool(terms_prompt)
+        terms_amount = (
+            max(1, len(voice.split_script_paragraphs(video_script)))
+            if video.is_diy_step_mode(params)
+            else 8
+            if params.match_materials_to_script
+            else 5
+        )
         video_terms = llm.generate_terms(
             video_subject=params.video_subject,
             video_script=utils.remove_pause_tags(video_script),
-            amount=8 if params.match_materials_to_script else 5,
-            match_script_order=params.match_materials_to_script,
+            amount=terms_amount,
+            match_script_order=_materials_follow_script(params),
+            **terms_options,
         )
     else:
         # Delimiter-only input must not reach paid reranking or material search.
         if isinstance(video_terms, str):
-            video_terms = utils.split_comma_separated_terms(video_terms)
+            if params.video_source == "firefly" and params.firefly_scene_prompts:
+                # Scene descriptions contain commas; accept one per line or JSON.
+                if video_terms.lstrip().startswith("["):
+                    try:
+                        video_terms = json.loads(video_terms)
+                    except json.JSONDecodeError as exc:
+                        raise ValueError(
+                            "scene prompts must be a JSON array or one per line"
+                        ) from exc
+                else:
+                    video_terms = video_terms.splitlines()
+            else:
+                video_terms = utils.split_comma_separated_terms(video_terms)
         elif isinstance(video_terms, list):
             video_terms = [term.strip() for term in video_terms]
             video_terms = [term for term in video_terms if term]
         else:
             raise ValueError("video_terms must be a string or a list of strings.")
+
+        # Delimiter-only input must not reach paid reranking or material search.
+        video_terms = [term.strip() for term in video_terms if term.strip()]
 
         logger.debug(f"video terms: {utils.to_json(video_terms)}")
 
@@ -525,7 +593,7 @@ def generate_terms(task_id, params, video_script):
 
     # 可选的 TwelveLabs Marengo 语义重排：未启用时返回原顺序，无任何副作用。
     # 顺序匹配模式下关键词顺序本身就是脚本叙事顺序，必须保持原样，故跳过。
-    if not params.match_materials_to_script:
+    if not _materials_follow_script(params):
         video_terms = twelvelabs.rerank_terms_by_subject(
             video_subject=params.video_subject,
             search_terms=video_terms,
@@ -661,6 +729,48 @@ def _resolve_reusable_voice_preview(
     return preview_file, math.ceil(duration), sub_maker
 
 
+def _resolve_type_beat_audio(params) -> tuple[str, float, None]:
+    if params.bgm_type != "custom" or not params.bgm_file:
+        raise ValueError("Beat-length mode requires a custom beat file")
+    beat_file = bgm_service.resolve_bgm_file(params.bgm_file)
+    duration = float(voice.get_audio_duration(beat_file))
+    if not math.isfinite(duration) or duration <= 0:
+        raise ValueError("custom beat duration is zero or invalid")
+    return beat_file, duration, None
+
+
+def generate_type_beat_metadata(params, video_script: str, bpm: float = 0.0) -> dict:
+    facts = [f"Beat title: {params.beat_title or params.video_subject}"]
+    if bpm > 0:
+        facts.append(f"BPM: {bpm:g}")
+    if params.beat_key:
+        facts.append(f"Key: {params.beat_key}")
+    if params.beat_genre:
+        facts.append(f"Genre: {params.beat_genre}")
+    if params.beat_lease_url:
+        facts.append(f"Lease link: {params.beat_lease_url}")
+    facts.extend(
+        [
+            "Write title, tags and description for this instrumental beat. "
+            "Use only these facts; do not name artists, quote lyrics, or invent licensing rights.",
+            f"Visual concept: {video_script}",
+        ]
+    )
+    metadata = llm.generate_social_metadata(
+        video_subject=params.beat_title or params.video_subject,
+        video_script="\n".join(facts),
+        language=params.video_language or "",
+        platform="youtube_shorts",
+    )
+    if params.beat_lease_url and params.beat_lease_url not in metadata.get(
+        "caption", ""
+    ):
+        metadata["caption"] = (
+            f"{metadata.get('caption', '').rstrip()}\n\nLease: {params.beat_lease_url}".strip()
+        )
+    return metadata
+
+
 def generate_audio(
     task_id,
     params,
@@ -683,6 +793,12 @@ def generate_audio(
         - sub_maker: subtitle maker object if TTS is used, None otherwise
     """
     logger.info("\n\n## generating audio")
+    if video.is_beat_length_mode(params):
+        try:
+            return _resolve_type_beat_audio(params)
+        except (OSError, ValueError) as exc:
+            _mark_task_failed(task_id, "audio", str(exc))
+            return None, None, None
     # /audio 和 /subtitle 请求模型不包含 custom_audio_file，
     # 这里统一做兼容读取，避免直调接口时抛属性错误。
     requested_custom_audio_file = getattr(params, "custom_audio_file", None)
@@ -789,7 +905,9 @@ def generate_subtitle(task_id, params, video_script, sub_maker, audio_file):
         )
         return ""
 
-    is_word_level = getattr(params, "subtitle_display_mode", "sentence") == "word_by_word"
+    is_word_level = (
+        getattr(params, "subtitle_display_mode", "sentence") == "word_by_word"
+    )
 
     # A failed retry must never reuse captions from an earlier narration.
     with staged_subtitle_file(final_subtitle_path) as subtitle_path:
@@ -839,6 +957,7 @@ def get_video_materials(
     video_terms,
     audio_duration,
     loomloom_video_request: loomloom.LoomLoomConfirmedVideoRequest | None = None,
+    step_durations: list[float] | None = None,
     jalapeno_video_endpoint: volcengine_seedance.SeedanceEndpoint | None = None,
     codex_image_context: codex_image.CodexImageContext | None = None,
 ):
@@ -930,6 +1049,15 @@ def get_video_materials(
             generation_options["codex_image_context"] = codex_image_context
         # 顺序匹配模式只在用户显式开启时生效。这里强制素材下载按关键词顺序
         # 轮询，避免某个早期关键词下载太多素材，把后续脚本主题挤出最终时间线。
+        scene_options = (
+            {"firefly_scene_prompts": True}
+            if params.video_source == "firefly" and params.firefly_scene_prompts
+            else {}
+        )
+        if step_durations is not None:
+            scene_options["firefly_clip_durations"] = step_durations
+        if params.video_source == "firefly" and params.firefly_hero_shot:
+            scene_options["firefly_hero_shot"] = True
         try:
             downloaded_videos = material.download_videos(
                 task_id=task_id,
@@ -938,23 +1066,33 @@ def get_video_materials(
                 video_aspect=params.video_aspect,
                 video_concat_mode=(
                     VideoConcatMode.sequential
-                    if params.match_materials_to_script
+                    if _materials_follow_script(params)
                     else params.video_concat_mode
                 ),
-                audio_duration=audio_duration * params.video_count,
+                audio_duration=(
+                    audio_duration
+                    if step_durations is not None
+                    else audio_duration * params.video_count
+                ),
                 max_clip_duration=params.video_clip_duration,
                 clip_speed=params.video_clip_speed,
-                match_script_order=params.match_materials_to_script,
+                match_script_order=_materials_follow_script(params),
                 image_motion=params.image_motion,
                 # 素材阶段占用 40%~50%：每下完一个文件推进一次，慢速网络下
                 # 进度条不再长时间停在 40%。
                 progress_callback=_stage_progress_reporter(task_id, 40, 50),
+                **scene_options,
                 **generation_options,
             )
         except aigei.AigeiError as exc:
             _mark_task_failed(
-                task_id, "materials", str(exc),
-                details={"error_key": exc.key, "error_params": {"request_id": exc.request_id}},
+                task_id,
+                "materials",
+                str(exc),
+                details={
+                    "error_key": exc.key,
+                    "error_params": {"request_id": exc.request_id},
+                },
             )
             return None
         except volcengine_seedance.VolcEngineSeedanceError as exc:
@@ -963,8 +1101,13 @@ def get_video_materials(
             # 各自维护恢复信息并在后续扩展时再次遗漏。
             remote_task_id = str(getattr(exc, "task_id", "") or "").strip()
             details = (
-                {("jalapeno_task_id" if params.video_source == "jalapeno"
-                  else "volcengine_seedance_task_id"): remote_task_id}
+                {
+                    (
+                        "jalapeno_task_id"
+                        if params.video_source == "jalapeno"
+                        else "volcengine_seedance_task_id"
+                    ): remote_task_id
+                }
                 if remote_task_id
                 else None
             )
@@ -983,7 +1126,9 @@ def get_video_materials(
             # leave its ID in task state. Earlier successful clips cannot turn
             # this incomplete run into an apparently completed video task.
             prediction_id = str(getattr(exc, "prediction_id", "") or "").strip()
-            details = {"wavespeed_prediction_id": prediction_id} if prediction_id else None
+            details = (
+                {"wavespeed_prediction_id": prediction_id} if prediction_id else None
+            )
             _mark_task_failed(task_id, "materials", str(exc), details=details)
             return None
         except material.OpenAIImagePaidResultError as exc:
@@ -1000,9 +1145,7 @@ def get_video_materials(
             # 与方舟同一恢复语义：未确认状态和已生成但下载失败都对应一个可在
             # OFox 控制台恢复的远端任务，统一从异常携带的 task_id 写入失败状态。
             remote_task_id = str(getattr(exc, "task_id", "") or "").strip()
-            details = (
-                {"ofox_task_id": remote_task_id} if remote_task_id else None
-            )
+            details = {"ofox_task_id": remote_task_id} if remote_task_id else None
             _mark_task_failed(
                 task_id,
                 "materials",
@@ -1028,8 +1171,12 @@ def get_video_materials(
         except infistar_video.InfistarVideoError as exc:
             remote_task_id = str(exc.task_id or "").strip()
             _mark_task_failed(
-                task_id, "materials", str(exc),
-                details={"infistar_task_id": remote_task_id} if remote_task_id else None,
+                task_id,
+                "materials",
+                str(exc),
+                details={"infistar_task_id": remote_task_id}
+                if remote_task_id
+                else None,
             )
             return None
         except muapi.MuAPIError as exc:
@@ -1114,7 +1261,9 @@ def _record_loomloom_run_reference(
 def _get_material_source_groups(task_id: str, video_paths: list[str]) -> dict[str, str]:
     """Recover keyword groups from the downloaded material manifest."""
     try:
-        with open(path.join(utils.task_dir(task_id), "script.json"), encoding="utf-8") as file:
+        with open(
+            path.join(utils.task_dir(task_id), "script.json"), encoding="utf-8"
+        ) as file:
             payload = json.load(file)
         groups = {
             record["local_file"]: record["search_term"]
@@ -1130,13 +1279,22 @@ def _get_material_source_groups(task_id: str, video_paths: list[str]) -> dict[st
             if path.basename(file) in groups
         }
     except (OSError, ValueError, AttributeError, TypeError) as exc:
-        logger.warning(f"Cannot read material keyword groups: task_id={task_id}, error={exc}")
+        logger.warning(
+            f"Cannot read material keyword groups: task_id={task_id}, error={exc}"
+        )
         return {}
 
 
 def generate_final_videos(
-    task_id, params, downloaded_videos, audio_file, subtitle_path, audio_duration,
-    *, partial_results: dict | None = None,
+    task_id,
+    params,
+    downloaded_videos,
+    audio_file,
+    subtitle_path,
+    audio_duration,
+    *,
+    partial_results: dict | None = None,
+    step_durations: list[float] | None = None,
 ):
     """Record completed outputs even if a later clip raises before returning."""
     final_video_paths = []
@@ -1146,18 +1304,26 @@ def generate_final_videos(
         # The caller owns this snapshot so it can report completed files even
         # when the state backend fails during a progress/checkpoint write.
         partial_results.update(
-            videos=final_video_paths, combined_videos=combined_video_paths,
+            videos=final_video_paths,
+            combined_videos=combined_video_paths,
             warnings=warnings,
         )
     allocate_batch_materials = params.video_count > 1 and params.video_source in {
-        "pexels", "pixabay", "coverr", "aigei", "local"
+        "pexels",
+        "pixabay",
+        "coverr",
+        "aigei",
+        "local",
     }
     source_usage = {}
     material_selections = []
     source_groups = (
         _get_material_source_groups(task_id, downloaded_videos)
-        if (allocate_batch_materials and params.match_materials_to_script
-            and params.video_source != "local")
+        if (
+            allocate_batch_materials
+            and _materials_follow_script(params)
+            and params.video_source != "local"
+        )
         else {}
     )
     video_music_provider = _VIDEO_MUSIC_PROVIDERS.get(params.bgm_type)
@@ -1166,13 +1332,53 @@ def generate_final_videos(
         and bgm_service.should_use_bgm(params.bgm_type, params.bgm_volume)
     )
     # Matching preserves keyword order; batch allocation varies each keyword's candidates.
-    if params.match_materials_to_script:
+    if _materials_follow_script(params):
         video_concat_mode = VideoConcatMode.sequential
     elif params.video_count == 1:
         video_concat_mode = params.video_concat_mode
     else:
         video_concat_mode = VideoConcatMode.random
     video_transition_mode = params.video_transition_mode
+    beat_mode = video.is_beat_length_mode(params)
+    beat_info = {"bpm": getattr(params, "beat_bpm", 0.0)}
+    timed_options = {}
+    if beat_mode:
+        timed_options["target_duration"] = audio_duration
+        if params.beat_sync_cuts:
+            requested_cut_times = getattr(params, "beat_cut_times", None)
+            if requested_cut_times:
+                beat_info = {
+                    "bpm": float(getattr(params, "beat_bpm", 0.0) or 0.0),
+                    "cut_times": video.validate_beat_cut_times(
+                        requested_cut_times, audio_duration
+                    ),
+                }
+            else:
+                beat_info = video.analyze_beat(
+                    audio_file,
+                    audio_duration,
+                    params.video_clip_duration,
+                    params.beat_bpm,
+                )
+            timed_options["cut_times"] = beat_info["cut_times"]
+        task_artifacts.patch_script_data(task_id, beat_analysis=beat_info)
+    elif step_durations is not None:
+        if len(downloaded_videos) != len(step_durations) or any(
+            not math.isfinite(float(hold)) or float(hold) <= 0
+            for hold in step_durations
+        ):
+            raise ValueError("DIY requires one valid video per script paragraph")
+        cuts = [0.0]
+        for hold in step_durations:
+            cuts.append(cuts[-1] + float(hold))
+        if not math.isclose(cuts[-1], audio_duration, abs_tol=1 / video.fps):
+            raise ValueError("DIY paragraph holds must cover the narration")
+        cuts[-1] = float(audio_duration)
+        timed_options = {
+            "target_duration": audio_duration,
+            "cut_times": cuts,
+            "strict_cut_order": True,
+        }
 
     _progress = 50
     for i in range(params.video_count):
@@ -1190,7 +1396,8 @@ def generate_final_videos(
                 "source_groups": source_groups,
                 "used_video_paths": used_video_paths,
             }
-            if allocate_batch_materials else {}
+            if allocate_batch_materials
+            else {}
         )
         # 每条视频占 50% 进度中的一份，合成与最终编码各占一半。片段处理是
         # 合成里最耗时的部分，逐段推进这一半的进度。
@@ -1210,28 +1417,37 @@ def generate_final_videos(
                 task_id, _progress, _progress + combine_share
             ),
             **batch_options,
+            **timed_options,
         )
         if allocate_batch_materials:
             selected_sources = list(dict.fromkeys(used_video_paths))
-            reused_sources = [file for file in selected_sources if source_usage.get(file, 0)]
+            reused_sources = [
+                file for file in selected_sources if source_usage.get(file, 0)
+            ]
             for file in selected_sources:
                 source_usage[file] = source_usage.get(file, 0) + 1
-            material_selections.append({
-                "video_index": index,
-                "local_files": [path.basename(file) for file in used_video_paths],
-                "reused_files": [path.basename(file) for file in reused_sources],
-            })
-            task_artifacts.patch_script_data(task_id, material_selections=material_selections)
+            material_selections.append(
+                {
+                    "video_index": index,
+                    "local_files": [path.basename(file) for file in used_video_paths],
+                    "reused_files": [path.basename(file) for file in reused_sources],
+                }
+            )
+            task_artifacts.patch_script_data(
+                task_id, material_selections=material_selections
+            )
             logger.info(
                 f"Batch material allocation: video_index={index}, "
                 f"sources={len(selected_sources)}, reused_sources={len(reused_sources)}"
             )
             if reused_sources:
-                warnings.append({
-                    "code": "batch_materials_reused",
-                    "video_index": index,
-                    "count": len(reused_sources),
-                })
+                warnings.append(
+                    {
+                        "code": "batch_materials_reused",
+                        "video_index": index,
+                        "count": len(reused_sources),
+                    }
+                )
 
         _progress += 50 / params.video_count / 2
         sm.state.update_task(task_id, progress=_progress)
@@ -1240,7 +1456,7 @@ def generate_final_videos(
 
         # 视频配乐模式先明确禁用默认 BGM 解析，避免旧任务残留的 bgm_file 被
         # 误用。只有音量大于 0 才生成代理并调用付费 API；0 音量统一跳过。
-        bgm_file_override = "" if video_music_provider else None
+        bgm_file_override = "" if video_music_provider or beat_mode else None
         if video_music_requested:
             service = video_music_provider["service"]
             display_name = video_music_provider["display_name"]
@@ -1291,12 +1507,18 @@ def generate_final_videos(
                 }
             )
 
+        if beat_mode:
+            video.apply_type_beat_visuals(final_video_path, params, beat_info["bpm"])
+
         final_video_paths.append(final_video_path)
         combined_video_paths.append(combined_video_path)
         _progress += 50 / params.video_count / 2
         sm.state.update_task(
-            task_id, progress=_progress, videos=list(final_video_paths),
-            combined_videos=list(combined_video_paths), warnings=list(warnings) or None,
+            task_id,
+            progress=_progress,
+            videos=list(final_video_paths),
+            combined_videos=list(combined_video_paths),
+            warnings=list(warnings) or None,
         )
 
     return final_video_paths, combined_video_paths, warnings
@@ -1423,6 +1645,8 @@ def _run_cross_post(
     youtube_privacy_status: str,
     youtube_made_for_kids: bool = False,
     upload_account: dict | None = None,
+    publishing_metadata: dict | None = None,
+    publishing_settings: dict | None = None,
 ) -> None:
     """后台执行跨平台发布，并只补充发布相关的任务字段。"""
     results = []
@@ -1457,12 +1681,21 @@ def _run_cross_post(
                 first = (platforms[0] or "").strip().lower()
                 # llm.py resolves unknown ids to its default platform.
                 social_platform = _CROSS_POST_SOCIAL_PLATFORMS.get(first, first)
-            metadata = llm.generate_social_metadata(
+            metadata = publishing_metadata or llm.generate_social_metadata(
                 video_subject=video_subject,
                 video_script=video_script,
                 language=video_language or "",
                 platform=social_platform,
             )
+            if publishing_settings:
+                metadata = verticals.apply_publishing_templates(
+                    metadata,
+                    publishing_settings,
+                    {
+                        **publishing_settings.get("template_values", {}),
+                        "subject": video_subject,
+                    },
+                )
             if has_youtube:
                 youtube_extra = {
                     "youtube_title": metadata.get("title", video_subject),
@@ -1494,9 +1727,10 @@ def _run_cross_post(
                         "status": "processing",
                     }
                 )
-                if _patch_cross_post_state(
-                    task_id, cross_post_results=list(results)
-                ) is not True:
+                if (
+                    _patch_cross_post_state(task_id, cross_post_results=list(results))
+                    is not True
+                ):
                     logger.warning(
                         "could not persist background upload request ID: "
                         f"task_id={task_id}, request_id={request_id}"
@@ -1570,10 +1804,10 @@ def _run_cross_post(
         _record_cross_post_failure(task_id, exc, results)
 
 
-def _run_cross_post_with_slot(*args) -> None:
+def _run_cross_post_with_slot(*args, **kwargs) -> None:
     """执行发布任务，并确保成功、失败或异常时都会归还队列容量。"""
     try:
-        _run_cross_post(*args)
+        _run_cross_post(*args, **kwargs)
     except Exception as exc:
         # _run_cross_post 已处理预期异常；这里是最后一道保护，避免未来新增
         # 逻辑抛出的异常只保存在无人读取的 Future 中。
@@ -1625,8 +1859,29 @@ def _schedule_cross_post(
     platforms: list[str],
     youtube_privacy_status: str,
     youtube_made_for_kids: bool = False,
+    publishing_metadata: dict | None = None,
+    publishing_settings: dict | None = None,
 ) -> str | None:
     """提交后台发布任务；成功返回 None，调度失败返回可查询的错误原因。"""
+    settings = (
+        verticals.get_publishing_settings(
+            getattr(params, "content_vertical", "none"), config.app
+        )
+        if publishing_settings is None
+        else dict(publishing_settings)
+    )
+    try:
+        if settings:
+            settings = verticals.validate_publishing_settings(settings)
+    except ValueError as exc:
+        error = f"invalid vertical publishing settings: {exc}"
+        _patch_cross_post_state(
+            task_id,
+            cross_post_state=const.CROSS_POST_STATE_FAILED,
+            cross_post_error=error,
+            cross_post_owner=None,
+        )
+        return error
     if not _cross_post_slots.acquire(blocking=False):
         error = "cross-post queue is full; publishing was skipped"
         logger.warning(
@@ -1642,6 +1897,35 @@ def _schedule_cross_post(
         return error
 
     try:
+        account = upload_post.upload_post_service.snapshot_account()
+        publish_options = {}
+        if settings:
+            if settings["username"]:
+                account["upload_post_username"] = settings["username"]
+            youtube_privacy_status = (
+                settings["youtube_privacy_status"] or youtube_privacy_status
+            )
+            bpm = getattr(params, "beat_bpm", 0.0)
+            if getattr(params, "content_vertical", "none") == "type_beat":
+                analysis = task_artifacts.read_script_data(task_id).get(
+                    "beat_analysis", {}
+                )
+                if isinstance(analysis, dict):
+                    bpm = analysis.get("bpm", bpm)
+            settings["template_values"] = {
+                "vertical": getattr(params, "content_vertical", "none"),
+                "bpm": f"{bpm:g}"
+                if isinstance(bpm, (int, float)) and math.isfinite(bpm) and bpm > 0
+                else "",
+                "key": getattr(params, "beat_key", ""),
+                "genre": getattr(params, "beat_genre", ""),
+                "lease_url": getattr(params, "beat_lease_url", ""),
+            }
+            publish_options["publishing_settings"] = json.loads(json.dumps(settings))
+        if publishing_metadata:
+            publish_options["publishing_metadata"] = json.loads(
+                json.dumps(publishing_metadata)
+            )
         future = _cross_post_executor.submit(
             _run_cross_post_with_slot,
             task_id,
@@ -1652,7 +1936,8 @@ def _schedule_cross_post(
             tuple(platforms),
             youtube_privacy_status,
             youtube_made_for_kids,
-            upload_post.upload_post_service.snapshot_account(),
+            account,
+            **publish_options,
         )
         _register_cross_post_future(task_id, future)
         future.add_done_callback(partial(_finalize_cross_post_future, task_id))
@@ -1688,9 +1973,17 @@ def _run_pipeline(
 ):
     logger.info(f"start task: {task_id}, stop_at: {stop_at}")
     sm.state.update_task(
-        task_id, state=const.TASK_STATE_PROCESSING, progress=5,
-        failed_stage=None, error=None, error_key=None, error_params=None,
-        videos=[], combined_videos=[], warnings=None, failed_video_index=None,
+        task_id,
+        state=const.TASK_STATE_PROCESSING,
+        progress=5,
+        failed_stage=None,
+        error=None,
+        error_key=None,
+        error_params=None,
+        videos=[],
+        combined_videos=[],
+        warnings=None,
+        failed_video_index=None,
         generation_started_at=time.time(),
     )
 
@@ -1709,12 +2002,19 @@ def _run_pipeline(
         # narration and material steps.
         return _mark_task_failed(task_id, "preflight", "video_aspect cannot be null")
 
-    if stop_at in {"materials", "video"} and params.video_source not in _SUPPORTED_VIDEO_SOURCES:
+    if (
+        stop_at in {"materials", "video"}
+        and params.video_source not in _SUPPORTED_VIDEO_SOURCES
+    ):
         return _mark_task_failed(
             task_id, "preflight", f"unsupported video source: {params.video_source!r}"
         )
 
-    if stop_at in {"materials", "video"} and params.video_source == "aigei" and not aigei.api_key():
+    if (
+        stop_at in {"materials", "video"}
+        and params.video_source == "aigei"
+        and not aigei.api_key()
+    ):
         error = aigei.AigeiError("key_required")
         return _mark_task_failed(
             task_id, "preflight", str(error), details={"error_key": error.key}
@@ -1756,10 +2056,14 @@ def _run_pipeline(
     if stop_at in {"materials", "video"} and params.video_source == "infistar":
         try:
             if not infistar_video.is_enabled():
-                raise infistar_video.InfistarVideoError("Infistar video generation requires an API key")
+                raise infistar_video.InfistarVideoError(
+                    "Infistar video generation requires an API key"
+                )
             infistar_video.model_id()
             if params.video_aspect not in {"16:9", "9:16"}:
-                raise infistar_video.InfistarVideoError("Infistar video currently supports 16:9 and 9:16")
+                raise infistar_video.InfistarVideoError(
+                    "Infistar video currently supports 16:9 and 9:16"
+                )
         except infistar_video.InfistarVideoError as exc:
             return _mark_task_failed(task_id, "preflight", str(exc))
 
@@ -1833,6 +2137,20 @@ def _run_pipeline(
             "optional for local gateways that need no auth)",
         )
 
+    if (
+        stop_at in {"materials", "video"}
+        and params.video_source == "firefly"
+        and not material.is_firefly_enabled(
+            config.snapshot_config_with_pending(config.app)
+        )
+    ):
+        return _mark_task_failed(
+            task_id,
+            "preflight",
+            "Firefly image source requires firefly_webhook_url in "
+            "config.toml (the n8n Firefly provider webhook)",
+        )
+
     # 只有完整成片流程需要视频配乐供应商。尽早阻止缺少 Key 的完整任务，避免
     # 先消耗 LLM、TTS 和素材服务额度；中间产物接口仍可独立使用。
     video_music_provider = _VIDEO_MUSIC_PROVIDERS.get(params.bgm_type)
@@ -1884,6 +2202,14 @@ def _run_pipeline(
             "in config.toml to a working ffmpeg executable",
         )
 
+    if stop_at not in ("script", "terms") and video.is_beat_length_mode(params):
+        try:
+            _, beat_duration, _ = _resolve_type_beat_audio(params)
+            if params.beat_sync_cuts and getattr(params, "beat_cut_times", None):
+                video.validate_beat_cut_times(params.beat_cut_times, beat_duration)
+        except (OSError, ValueError) as exc:
+            return _mark_task_failed(task_id, "preflight", str(exc))
+
     # 1. Generate script
     generation_progress.stage("script")
     video_script = generate_script(task_id, params)
@@ -1922,6 +2248,17 @@ def _run_pipeline(
                 "terms",
                 "failed to generate video search terms",
             )
+
+    if (
+        stop_at in {"materials", "video"}
+        and video.is_diy_step_mode(params)
+        and len(video_terms) != len(voice.split_script_paragraphs(video_script))
+    ):
+        return _mark_task_failed(
+            task_id,
+            "terms",
+            "DIY Firefly requires one scene prompt per script paragraph",
+        )
 
     save_script_data(task_id, video_script, video_terms, params)
 
@@ -1962,7 +2299,12 @@ def _run_pipeline(
     if stop_at == "audio":
         # Full video jobs apply gain in the final mixer. Audio-only exports have
         # no mixer, so apply it here to an owned output (never a custom input).
-        audio_volume = 1.0 if params.voice_volume is None else float(params.voice_volume)
+        selected_volume = (
+            params.bgm_volume
+            if video.is_beat_length_mode(params)
+            else params.voice_volume
+        )
+        audio_volume = 1.0 if selected_volume is None else float(selected_volume)
         if audio_volume != 1.0:
             descriptor, output_file = tempfile.mkstemp(
                 prefix="audio-export-", suffix=".mp3", dir=utils.task_dir(task_id)
@@ -1970,15 +2312,21 @@ def _run_pipeline(
             os.close(descriptor)
             export_ready = False
             try:
-                export_ready = voice.apply_audio_volume(audio_file, output_file, audio_volume)
+                export_ready = voice.apply_audio_volume(
+                    audio_file, output_file, audio_volume
+                )
                 if not export_ready:
-                    return _mark_task_failed(task_id, "audio", "failed to apply audio export volume")
+                    return _mark_task_failed(
+                        task_id, "audio", "failed to apply audio export volume"
+                    )
             finally:
                 if not export_ready:
                     try:
                         os.remove(output_file)
                     except OSError as exc:
-                        logger.warning(f"failed to remove incomplete audio export: {exc}")
+                        logger.warning(
+                            f"failed to remove incomplete audio export: {exc}"
+                        )
             audio_file = output_file
         sm.state.update_task(
             task_id,
@@ -2013,16 +2361,30 @@ def _run_pipeline(
 
     generation_progress.stage("materials")
     # 5. Get video materials
+    step_options = {}
+    if video.is_diy_step_mode(params):
+        durations = voice.script_paragraph_durations(
+            video_script, audio_duration, sub_maker
+        )
+        step_options["step_durations"] = durations
+        task_artifacts.patch_script_data(task_id, diy_step_durations=durations)
     downloaded_videos = get_video_materials(
         task_id,
         params,
         video_terms,
         audio_duration,
         loomloom_video_request=loomloom_video_request,
-        **({"codex_image_context": codex_image_context}
-           if codex_image_context is not None else {}),
-        **({"jalapeno_video_endpoint": jalapeno_video_endpoint}
-           if jalapeno_video_endpoint is not None else {}),
+        **step_options,
+        **(
+            {"codex_image_context": codex_image_context}
+            if codex_image_context is not None
+            else {}
+        ),
+        **(
+            {"jalapeno_video_endpoint": jalapeno_video_endpoint}
+            if jalapeno_video_endpoint is not None
+            else {}
+        ),
     )
     if not downloaded_videos:
         return _mark_task_failed(
@@ -2051,25 +2413,32 @@ def _run_pipeline(
     # 6. Generate final videos
     partial_results = {}
     try:
-        final_video_paths, combined_video_paths, generation_warnings = generate_final_videos(
-            task_id,
-            params,
-            downloaded_videos,
-            audio_file,
-            subtitle_path,
-            audio_duration,
-            partial_results=partial_results,
+        final_video_paths, combined_video_paths, generation_warnings = (
+            generate_final_videos(
+                task_id,
+                params,
+                downloaded_videos,
+                audio_file,
+                subtitle_path,
+                audio_duration,
+                partial_results=partial_results,
+                **step_options,
+            )
         )
     except Exception as exc:
         logger.exception(f"video batch failed, task_id: {task_id}, error: {exc}")
         # Warnings for the failing clip do not describe any usable output.
         completed_count = len(partial_results.get("videos", []))
         partial_results["warnings"] = [
-            warning for warning in partial_results.get("warnings", [])
+            warning
+            for warning in partial_results.get("warnings", [])
             if warning.get("video_index", 0) <= completed_count
         ] or None
         return _mark_task_failed(
-            task_id, "video", f"{type(exc).__name__}: {exc}", details=partial_results,
+            task_id,
+            "video",
+            f"{type(exc).__name__}: {exc}",
+            details=partial_results,
         )
 
     if not final_video_paths:
@@ -2079,14 +2448,42 @@ def _run_pipeline(
             "failed to generate final video",
         )
 
+    twelvelabs_reviews = twelvelabs_qa.review_final_videos(
+        task_id,
+        params,
+        video_script,
+        final_video_paths,
+    )
+    generation_warnings = list(generation_warnings or [])
+    generation_warnings.extend(twelvelabs_qa.blocked_warnings(twelvelabs_reviews))
+    qa_blocked_publishing = twelvelabs_qa.publishing_blocked(twelvelabs_reviews)
+
+    publishing_metadata = None
+    if video.is_beat_length_mode(params):
+        beat_info = task_artifacts.read_script_data(task_id).get("beat_analysis", {})
+        publishing_metadata = generate_type_beat_metadata(
+            params, video_script, beat_info.get("bpm", params.beat_bpm)
+        )
+        task_artifacts.patch_script_data(
+            task_id, publishing_metadata=publishing_metadata
+        )
+
     logger.success(
         f"task {task_id} finished, generated {len(final_video_paths)} videos."
     )
 
     # 7. 先完成视频生成任务，再按需提交跨平台发布。第三方上传可能耗时
     # 数分钟，不应阻塞视频结果返回，也不能反向影响已经生成的成片。
+    publishing_settings = verticals.get_publishing_settings(
+        params.content_vertical, config.app
+    )
+    publishing_service = upload_post.upload_post_service
+    if publishing_settings.get("username"):
+        account = publishing_service.snapshot_account()
+        account["upload_post_username"] = publishing_settings["username"]
+        publishing_service = upload_post.UploadPostService(account)
     cross_post_enabled = (
-        upload_post.upload_post_service.is_configured()
+        publishing_service.is_configured()
         and upload_post.upload_post_service.auto_upload
     )
     platforms = (
@@ -2097,7 +2494,23 @@ def _run_pipeline(
         logger.warning(
             f"skip cross-post because no platforms are configured, task_id: {task_id}"
         )
-    cross_post_state = const.CROSS_POST_STATE_PENDING if should_cross_post else None
+    if qa_blocked_publishing and cross_post_enabled and bool(platforms):
+        # QA is fail-closed: a finished video can still be returned to the
+        # user, but a blocked video is never sent to publishing platforms.
+        logger.warning(
+            f"skip cross-post because TwelveLabs QA blocked publishing, "
+            f"task_id: {task_id}"
+        )
+        should_cross_post = False
+    cross_post_state = (
+        const.CROSS_POST_STATE_PENDING
+        if should_cross_post
+        else (
+            const.CROSS_POST_STATE_FAILED
+            if (cross_post_enabled and platforms and qa_blocked_publishing)
+            else None
+        )
+    )
 
     kwargs = {
         "videos": final_video_paths,
@@ -2110,10 +2523,17 @@ def _run_pipeline(
         "materials": downloaded_videos,
         "cross_post_state": cross_post_state,
         "cross_post_results": None,
-        "cross_post_error": None,
+        "cross_post_error": (
+            "publishing blocked by TwelveLabs QA" if qa_blocked_publishing else None
+        ),
         "cross_post_owner": _cross_post_process_owner if should_cross_post else None,
         "warnings": generation_warnings or None,
+        "twelvelabs_review": twelvelabs_qa.public_report(twelvelabs_reviews)
+        if twelvelabs_reviews
+        else None,
     }
+    if publishing_metadata:
+        kwargs["publishing_metadata"] = publishing_metadata
     sm.state.update_task(
         task_id, state=const.TASK_STATE_COMPLETE, progress=100, **kwargs
     )
@@ -2131,6 +2551,16 @@ def _run_pipeline(
             # 固定排队时的受众选择，之后修改 WebUI 不应改变已排队视频的声明。
             youtube_made_for_kids=(
                 upload_post.upload_post_service.youtube_made_for_kids
+            ),
+            **(
+                {"publishing_metadata": publishing_metadata}
+                if publishing_metadata
+                else {}
+            ),
+            **(
+                {"publishing_settings": publishing_settings}
+                if publishing_settings
+                else {}
             ),
         )
         # 队列满或线程池关闭属于同步可知的调度失败。任务状态已经由调度函数
@@ -2174,10 +2604,16 @@ def start(
                 voxcpm_reference_audio=voxcpm_reference_audio,
                 voxcpm_prompt_audio=voxcpm_prompt_audio,
                 voxcpm_prompt_text=voxcpm_prompt_text,
-                **({"codex_image_context": codex_image_context}
-                   if codex_image_context is not None else {}),
-                **({"jalapeno_video_endpoint": jalapeno_video_endpoint}
-                   if jalapeno_video_endpoint is not None else {}),
+                **(
+                    {"codex_image_context": codex_image_context}
+                    if codex_image_context is not None
+                    else {}
+                ),
+                **(
+                    {"jalapeno_video_endpoint": jalapeno_video_endpoint}
+                    if jalapeno_video_endpoint is not None
+                    else {}
+                ),
             )
         except Exception as exc:
             logger.exception(
