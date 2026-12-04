@@ -214,10 +214,10 @@ class RedisState(BaseState):
     schema-based format.
     """
 
-    def __init__(self, host="localhost", port=6379, db=0, password=None):
+    def __init__(self, host="localhost", port=6379, db=0, password=None, username=None):
         import redis
 
-        self._redis = redis.StrictRedis(host=host, port=port, db=db, password=password)
+        self._redis = redis.StrictRedis(host=host, port=port, db=db, password=password, username=username)
         self._migrated = False
 
     # task_id -> (owners_key, token) for the tasks this process is running from
@@ -617,7 +617,8 @@ _redis_password = _runtime_redis["password"]
 
 state = (
     RedisState(
-        host=_redis_host, port=_redis_port, db=_redis_db, password=_redis_password
+        host=_redis_host, port=_redis_port, db=_redis_db, password=_redis_password,
+        username=_runtime_redis["username"],
     )
     if _enable_redis
     else MemoryState()

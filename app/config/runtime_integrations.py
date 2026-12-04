@@ -31,5 +31,33 @@ def redis_settings(base: dict) -> dict:
         "host": host,
         "port": port,
         "db": db,
+        "username": os.environ.get("MPT_REDIS_USERNAME") or base.get("redis_username") or None,
         "password": os.environ.get("MPT_REDIS_PASSWORD") or base.get("redis_password") or None,
     }
+
+
+def preflight() -> int:
+    """Validate service prerequisites without paid calls or logging credentials."""
+    settings = redis_settings({})
+    if settings["enabled"]:
+        import redis
+        client = redis.Redis(
+            **{key: value for key, value in settings.items() if key != "enabled"},
+            socket_connect_timeout=3, socket_timeout=3,
+        )
+        if not client.ping():
+            raise RuntimeError("Redis did not respond")
+        print("MPT_REDIS_PREFLIGHT_OK")
+    if os.getenv("MPT_TWELVELABS_API_KEY") or os.getenv("MPT_TWELVELABS_API_KEYS"):
+        from twelvelabs import TwelveLabs  # noqa: F401
+        print("MPT_TWELVELABS_SDK_READY_API_NOT_CALLED")
+    return 0
+
+
+if __name__ == "__main__":
+    import sys
+    try:
+        sys.exit(preflight())
+    except Exception as exc:
+        print(f"MPT_RUNTIME_PREFLIGHT_FAILED:{type(exc).__name__}", file=sys.stderr)
+        sys.exit(1)
