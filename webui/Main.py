@@ -2228,7 +2228,8 @@ def _render_generation_task_snapshot(task_id, task):
         _render_generation_logs(task_id)
         return
 
-    st.success(tr("Video Generation Completed"))
+    if state == const.TASK_STATE_COMPLETE:
+        st.success(tr("Video Generation Completed"))
     metadata = task.get("publishing_metadata")
     if isinstance(metadata, Mapping) and metadata:
         with st.expander(tr("Beat Publishing Metadata"), expanded=True):
