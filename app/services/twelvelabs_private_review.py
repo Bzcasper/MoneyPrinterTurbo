@@ -74,7 +74,7 @@ def analyze_local_video(
             asset_id = existing_asset_id
         else:
             with clip.open("rb") as source:
-                asset = client.assets.create(method="direct", file=source)
+                asset = client.assets.create(method="direct", file=source, request_options={"max_retries": 0})
             asset_id = str(getattr(asset, "id", "") or "")
             if not _ASSET_ID.fullmatch(asset_id):
                 raise RuntimeError("TwelveLabs did not return a valid asset ID")
@@ -113,7 +113,7 @@ def analyze_local_video(
         if response_format is not None:
             # Structured verdicts are safer to machine-gate than free prose.
             analyze_kwargs["response_format"] = response_format
-        response = client.analyze(**analyze_kwargs)
+        response = client.analyze(**analyze_kwargs, request_options={"max_retries": 0})
         content = str(getattr(response, "data", "") or "").strip()
         if not content:
             raise RuntimeError("TwelveLabs returned no review description")

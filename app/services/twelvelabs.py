@@ -38,7 +38,7 @@ from typing import List, Optional
 from loguru import logger
 
 from app.config import config
-from app.services import material
+from app.services import material, twelvelabs_cache
 
 DEFAULT_MARENGO_MODEL = "marengo3.0"
 DEFAULT_PEGASUS_MODEL = "pegasus1.5"
@@ -91,11 +91,11 @@ def _client(httpx_client=None):
 
 @contextmanager
 def _managed_client():
-    # The SDK does not close its HTTP client on context-manager exit. Own the
-    # transport explicitly, preserving its default timeout and redirect policy.
+    # Own and close the transport; bound calls and do not forward API credentials
+    # through redirects. Paid methods explicitly disable automatic POST retries.
     import httpx
 
-    with httpx.Client(timeout=600, follow_redirects=True) as transport:
+    with httpx.Client(timeout=120, follow_redirects=False) as transport:
         yield _client(httpx_client=transport)
 
 
@@ -126,16 +126,31 @@ def embed_text(text: str, model: Optional[str] = None) -> Optional[List[float]]:
         return None
 
 
+def _valid_embedding(vector) -> bool:
+    return (isinstance(vector, list) and bool(vector)
+            and all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in vector)
+            and any(vector))
+
+
 @lru_cache(maxsize=512)
 def _embed_text_cached(text: str, model: str) -> List[float]:
-    with _managed_client() as client:
-        resp = client.embed.create(model_name=model, text=text)
-        # SDK aliases the raw JSON 'float' vector key to `float_`.
-        vector = list(resp.text_embedding.segments[0].float_)
-        if not vector or not all(math.isfinite(value) for value in vector):
-            raise ValueError("embedding must contain finite components")
-        if not any(vector):
-            raise ValueError("embedding must have a nonzero norm")
+    digest = twelvelabs_cache.key("embedding-v1", model, text)
+    persistent = twelvelabs_cache.directory() is not None
+    with twelvelabs_cache.lock("embedding", digest):
+        if persistent:
+            cached = twelvelabs_cache.get("embedding", digest)
+            if _valid_embedding(cached):
+                return cached
+        if not twelvelabs_cache.reserve_embedding():
+            raise RuntimeError("TwelveLabs daily embedding request budget reached")
+        with _managed_client() as client:
+            resp = client.embed.create(model_name=model, text=text, request_options={"max_retries": 0})
+            # SDK aliases the raw JSON 'float' vector key to `float_`.
+            vector = list(resp.text_embedding.segments[0].float_)
+            if not _valid_embedding(vector):
+                raise ValueError("embedding must have finite components and nonzero norm")
+        if persistent:
+            twelvelabs_cache.put("embedding", digest, vector)
         return vector
 
 
@@ -156,6 +171,13 @@ def rerank_terms_by_subject(
         return search_terms
     if not video_subject or len(search_terms) < 2:
         return search_terms
+    try:
+        maximum = int(os.getenv("MPT_TWELVELABS_RERANK_MAX_TERMS", "50"))
+    except ValueError:
+        return search_terms
+    if maximum < 2 or len(search_terms) > maximum:
+        logger.info("TwelveLabs term reranking skipped: configured term limit")
+        return search_terms
 
     subject_vec = embed_text(video_subject, model)
     if subject_vec is None:
@@ -173,8 +195,7 @@ def rerank_terms_by_subject(
 
     ranked = [term for term, _ in sorted(scored, key=lambda x: x[1], reverse=True)]
     logger.info(
-        f"TwelveLabs Marengo reranked {len(ranked)} search terms by relevance "
-        f"to subject '{video_subject}': {ranked}"
+        f"TwelveLabs Marengo reranked {len(ranked)} search terms by relevance"
     )
     return ranked
 
@@ -206,6 +227,7 @@ def analyze_clip(
                 video=VideoContext_Url(url=video_url),
                 prompt=prompt,
                 max_tokens=max(max_tokens, _PEGASUS_MIN_MAX_TOKENS),
+                request_options={"max_retries": 0},
             )
             return resp.data
     except Exception as e:  # noqa: BLE001

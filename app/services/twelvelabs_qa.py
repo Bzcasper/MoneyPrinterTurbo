@@ -10,21 +10,23 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
+import subprocess
 from pathlib import Path
 from typing import Any, Iterable
 
+from filelock import FileLock
 from loguru import logger
 
 from app.config import config
-from app.services import task_artifacts, twelvelabs
+from app.services import task_artifacts, twelvelabs, twelvelabs_cache
 from app.services.twelvelabs_private_review import (
     MAX_DIRECT_VIDEO_BYTES,
     analyze_local_video,
 )
 from app.utils import utils
-
 
 _REVIEW_MODES = {"off", "report", "gate"}
 _DEFAULT_MAX_TOKENS = 2048
@@ -252,12 +254,62 @@ def _first_report(
     }
 
 
-def _review_one(
+def _review_identity(file_digest: str, prompt_digest: str):
+    keys = twelvelabs._environment_keys() or config.app.get("twelvelabs_api_keys", [])
+    if isinstance(keys, str):
+        keys = [keys]
+    scope = twelvelabs_cache.key("account-v1", sorted(str(key) for key in keys))
+    policy = twelvelabs_cache.key(
+        "qa-policy-v1",
+        twelvelabs._model("MPT_TWELVELABS_PEGASUS_MODEL", "twelvelabs_pegasus_model", twelvelabs.DEFAULT_PEGASUS_MODEL),
+        _max_tokens(), response_schema(),
+    )
+    return scope, policy, twelvelabs_cache.key("review-v1", scope, policy, file_digest, prompt_digest)
+
+
+def _video_duration(path: Path) -> float:
+    result = subprocess.run(
+        ["ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe",
+         "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", str(path)],
+        check=True, capture_output=True, text=True, timeout=15,
+    )
+    duration = float(result.stdout.strip())
+    if not math.isfinite(duration) or duration <= 0:
+        raise ValueError("Video has no finite positive duration")
+    return duration
+
+
+def _review_one(task_id, video_index, video_path, video_subject, video_script):
+    args = (task_id, video_index, video_path, video_subject, video_script)
+    if not is_enabled():
+        return _review_one_locked(*args)
+    try:
+        report_path = _report_file(task_id, video_index)
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+        with FileLock(str(report_path) + ".lock", timeout=900, mode=0o600):
+            path = Path(video_path)
+            if (twelvelabs_cache.directory() is not None and path.is_file()
+                    and path.suffix.lower() == ".mp4" and 20_000 <= path.stat().st_size <= MAX_DIRECT_VIDEO_BYTES):
+                digest = _digest_file(path)
+                _, _, identity = _review_identity(digest, _prompt_digest(build_prompt(video_subject, video_script)))
+                with twelvelabs_cache.lock("review", identity):
+                    return _review_one_locked(*args, file_digest=digest)
+            return _review_one_locked(*args)
+    except Exception as exc:  # Cache/lock failures must never trigger an unmetered paid call.
+        report = _first_report(task_id, video_index, Path(str(video_path)))
+        report.update(status="failed", error_type=type(exc).__name__, publishing_blocker=is_gate_enabled())
+        logger.warning(f"TwelveLabs review unavailable: {type(exc).__name__}")
+        return report
+
+
+def _review_one_locked(
     task_id: str,
     video_index: int,
     video_path: str,
     video_subject: str,
     video_script: str,
+    *,
+    file_digest: str | None = None,
 ) -> dict[str, Any]:
     path = Path(str(video_path))
     report = _first_report(task_id, video_index, path)
@@ -308,7 +360,7 @@ def _review_one(
     prompt_digest = _prompt_digest(prompt)
     report_path = _report_file(task_id, video_index)
     try:
-        file_digest = _digest_file(resolved)
+        file_digest = file_digest or _digest_file(resolved)
     except OSError as exc:
         report["status"] = "failed"
         report["error_type"] = type(exc).__name__
@@ -316,18 +368,27 @@ def _review_one(
         report["publishing_blocker"] = is_gate_enabled()
         return report
 
+    scope, policy, cache_key = _review_identity(file_digest, prompt_digest)
+    report.update(account_scope=scope, review_fingerprint=policy, cache_hit=False)
+    persistent = twelvelabs_cache.directory() is not None
     previous = _read_previous(report_path)
     previous_matches = (
-        previous.get("video_path") == str(resolved)
-        and previous.get("sha256") == file_digest
+        previous.get("sha256") == file_digest
         and previous.get("prompt_sha256") == prompt_digest
+        and previous.get("account_scope") == scope
+        and previous.get("review_fingerprint") == policy
     )
+    if not previous_matches and persistent:
+        shared = twelvelabs_cache.get("review", cache_key)
+        if isinstance(shared, dict) and shared.get("remote_review_completed") is True:
+            previous = shared
+            previous_matches = True
     if (
         previous_matches
-        and previous.get("status") in {"passed", "failed"}
+        and previous.get("status") in {"passed", "failed", "malformed"}
         and previous.get("remote_review_completed") is True
     ):
-        previous["video_index"] = video_index
+        previous.update(video_index=video_index, video_path=str(resolved), cache_hit=True)
         previous["publishing_blocker"] = (
             is_gate_enabled() and previous.get("status") != "passed"
         )
@@ -335,15 +396,33 @@ def _review_one(
             f"reusing TwelveLabs QA report for video_index={video_index}, "
             f"task_id={task_id}"
         )
+        _write_report(report_path, previous)
         return previous
 
+    duration_limit = twelvelabs_cache.limit("MPT_TWELVELABS_QA_MAX_VIDEO_SECONDS")
+    daily_limit = twelvelabs_cache.limit("MPT_TWELVELABS_QA_DAILY_VIDEO_SECONDS")
+    if duration_limit or daily_limit:
+        duration = _video_duration(resolved)
+        report["video_duration_seconds"] = duration
+        if duration_limit and duration > duration_limit:
+            report.update(skip_reason="qa_duration_limit", publishing_blocker=is_gate_enabled())
+            return report
+        if not twelvelabs_cache.reserve_video(duration):
+            report.update(skip_reason="qa_daily_budget_reached", publishing_blocker=is_gate_enabled())
+            return report
+
     existing_asset_id = None
-    if previous_matches:
+    # An uploaded asset is reusable even if the prompt/model/token budget changed.
+    if previous.get("sha256") == file_digest and previous.get("account_scope") == scope:
         candidate_asset = str(previous.get("asset_id") or "")
         if _ASSET_ID_SHA.fullmatch(candidate_asset):
             existing_asset_id = candidate_asset
 
     def persist_asset(asset_id: str) -> None:
+        # Preserve the newly uploaded asset if polling/analysis fails below.
+        # The failure report must retain it so retries do not upload twice.
+        nonlocal existing_asset_id
+        existing_asset_id = asset_id
         pending = {
             **report,
             "status": "processing",
@@ -354,22 +433,30 @@ def _review_one(
             "publishing_blocker": is_gate_enabled(),
         }
         _write_report(report_path, pending)
+        if persistent:
+            twelvelabs_cache.put("asset", asset_key, asset_id, ttl_seconds=86400)
 
+    asset_key = twelvelabs_cache.key("asset-v1", scope, file_digest)
     try:
-        result = analyze_local_video(
-            resolved,
-            prompt,
-            allow_remote_upload=True,
-            existing_asset_id=existing_asset_id,
-            on_asset_created=persist_asset,
-            max_polls=_max_polls(),
-            poll_interval_seconds=_poll_interval_seconds(),
-            response_format={
-                "type": "json_schema",
-                "json_schema": response_schema(),
-            },
-            max_tokens=_max_tokens(),
-        )
+        with twelvelabs_cache.lock("asset", asset_key):
+            if persistent and existing_asset_id is None:
+                cached_asset = twelvelabs_cache.get("asset", asset_key)
+                if isinstance(cached_asset, str) and _ASSET_ID_SHA.fullmatch(cached_asset):
+                    existing_asset_id = cached_asset
+            result = analyze_local_video(
+                resolved,
+                prompt,
+                allow_remote_upload=True,
+                existing_asset_id=existing_asset_id,
+                on_asset_created=persist_asset,
+                max_polls=_max_polls(),
+                poll_interval_seconds=_poll_interval_seconds(),
+                response_format={
+                    "type": "json_schema",
+                    "json_schema": response_schema(),
+                },
+                max_tokens=_max_tokens(),
+            )
     except Exception as exc:  # noqa: BLE001 - QA must never fail video generation
         failed = {
             **report,
@@ -403,6 +490,8 @@ def _review_one(
             "publishing_blocker": is_gate_enabled(),
         }
         _write_report(report_path, completed)
+        if persistent:
+            twelvelabs_cache.put("review", cache_key, {k: v for k, v in completed.items() if k not in {"report_path", "video_path", "video_index"}})
         return completed
 
     verdict = str(payload.get("verdict", "")).strip().lower()
@@ -427,6 +516,8 @@ def _review_one(
         "report_path": str(report_path),
     }
     _write_report(report_path, completed)
+    if persistent:
+        twelvelabs_cache.put("review", cache_key, {k: v for k, v in completed.items() if k not in {"report_path", "video_path", "video_index"}})
     return completed
 
 

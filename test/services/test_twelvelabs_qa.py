@@ -292,3 +292,41 @@ def test_failed_qa_blocks_cross_posting(tmp_path, monkeypatch):
         "code": "twelvelabs_qa_blocked",
         "video_index": 1,
     } in result["warnings"]
+
+
+def test_failed_analysis_retains_uploaded_asset_for_retry(
+    task_storage, video, monkeypatch
+):
+    monkeypatch.setenv("MPT_TWELVELABS_QA_MODE", "report")
+    monkeypatch.setenv("MPT_TWELVELABS_QA_UPLOAD", "1")
+    _enable_twelvelabs(monkeypatch)
+    calls = []
+    asset_id = "e" * 24
+
+    def analyze(path, prompt, **kwargs):
+        calls.append(kwargs["existing_asset_id"])
+        if kwargs["existing_asset_id"] is None:
+            kwargs["on_asset_created"](asset_id)
+            raise TimeoutError("synthetic analysis timeout after upload")
+        return {"asset_id": asset_id, "response": _payload()}
+
+    monkeypatch.setattr(twelvelabs_qa, "analyze_local_video", analyze)
+    params = SimpleNamespace(video_subject="city skyline")
+    first = twelvelabs_qa.review_final_videos(
+        "task-retry", params, "City skyline", [str(video)]
+    )[0]
+    assert first["status"] == "failed"
+    assert first["asset_id"] == asset_id
+    assert first["publishing_blocker"] is False
+    saved = json.loads((task_storage / "twelvelabs-qa-1.json").read_text())
+    assert saved["asset_id"] == asset_id
+    second = twelvelabs_qa.review_final_videos(
+        "task-retry", params, "City skyline", [str(video)]
+    )[0]
+    assert second["status"] == "passed"
+    assert calls == [None, asset_id]
+    third = twelvelabs_qa.review_final_videos(
+        "task-retry", params, "City skyline", [str(video)]
+    )[0]
+    assert third["status"] == "passed"
+    assert calls == [None, asset_id]
