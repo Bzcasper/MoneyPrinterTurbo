@@ -51,9 +51,7 @@ _UNOPENED_THINK_BLOCK_RE = re.compile(r"^.*</think\s*>", re.IGNORECASE | re.DOTA
 _TRUNCATED_FINISH_REASONS = frozenset({"length", "max_tokens"})
 # Set while a caller reads its answer as JSON; see _json_answer().
 _cut_off_answer_is_parsed = ContextVar("llm_cut_off_answer_is_parsed", default=False)
-_URL_USERINFO_RE = re.compile(
-    r"((?:https?|wss?)://)([^/\s?#@]+@)", re.IGNORECASE
-)
+_URL_USERINFO_RE = re.compile(r"((?:https?|wss?)://)([^/\s?#@]+@)", re.IGNORECASE)
 _SENSITIVE_QUERY_RE = re.compile(
     r"([?&](?:api[_-]?key|access[_-]?token|token|key|secret|password)=)([^&#\s]+)",
     re.IGNORECASE,
@@ -447,7 +445,9 @@ def _generate_response(
             from dashscope.api_entities.dashscope_response import GenerationResponse
 
             response = trace_sdk_call(
-                llm_provider, base_url, dashscope.Generation.call,
+                llm_provider,
+                base_url,
+                dashscope.Generation.call,
                 model=model_name,
                 messages=[{"role": "user", "content": prompt}],
                 api_key=api_key,
@@ -506,7 +506,9 @@ def _generate_response(
                     http_options=http_options,
                 ) as client:
                     response = trace_sdk_call(
-                        llm_provider, base_url, client.models.generate_content,
+                        llm_provider,
+                        base_url,
+                        client.models.generate_content,
                         model=model_name,
                         contents=prompt,
                         config=generation_config,
@@ -539,7 +541,9 @@ def _generate_response(
                 **_sdk_transport_options(request_timeout, max_retries),
             )
             response = trace_sdk_call(
-                llm_provider, base_url, client.chat.completions.create,
+                llm_provider,
+                base_url,
+                client.chat.completions.create,
                 model=model_name,
                 messages=[{"role": "user", "content": prompt}],
             )
@@ -554,7 +558,9 @@ def _generate_response(
                 )
 
             response = trace_sdk_call(
-                llm_provider, base_url, litellm.completion,
+                llm_provider,
+                base_url,
+                litellm.completion,
                 model=model_name,
                 messages=[{"role": "user", "content": prompt}],
                 drop_params=True,
@@ -580,8 +586,11 @@ def _generate_response(
                 **_sdk_transport_options(request_timeout, max_retries),
             )
             response = trace_sdk_call(
-                llm_provider, base_url, client.chat.completions.create,
-                model=model_name, messages=[{"role": "user", "content": prompt}]
+                llm_provider,
+                base_url,
+                client.chat.completions.create,
+                model=model_name,
+                messages=[{"role": "user", "content": prompt}],
             )
             if response:
                 if isinstance(response, ChatCompletion):
@@ -608,7 +617,9 @@ def _generate_response(
             if request_timeout is not None:
                 timeout_seconds = min(timeout_seconds, request_timeout)
             return _normalize_text_response(
-                subscription_provider.generate_text(prompt, model_name, timeout_seconds),
+                subscription_provider.generate_text(
+                    prompt, model_name, timeout_seconds
+                ),
                 llm_provider,
             )
 
@@ -783,8 +794,11 @@ def _generate_response(
                 **_sdk_transport_options(None, max_retries),
             )
             response = trace_sdk_call(
-                llm_provider, base_url, client.chat.completions.create,
-                model=request_model, messages=[{"role": "user", "content": prompt}]
+                llm_provider,
+                base_url,
+                client.chat.completions.create,
+                model=request_model,
+                messages=[{"role": "user", "content": prompt}],
             )
             if response and isinstance(response, ChatCompletion):
                 return _extract_chat_completion_text(response, llm_provider)
@@ -800,7 +814,9 @@ def _generate_response(
                 **_sdk_transport_options(request_timeout, max_retries),
             )
             response = sdk_stream = trace_sdk_call(
-                llm_provider, base_url, client.chat.completions.create,
+                llm_provider,
+                base_url,
+                client.chat.completions.create,
                 model=model_name,
                 messages=[{"role": "user", "content": prompt}],
                 extra_body={"enable_thinking": False},
@@ -834,8 +850,11 @@ def _generate_response(
             # APIXO 的 GPT 模型仅支持 Responses；未完成的响应可能带有部分
             # 正文，必须先确认完成状态，避免把截断文案交给配音和素材生成。
             response = trace_sdk_call(
-                llm_provider, base_url, client.responses.create,
-                model=model_name, input=prompt,
+                llm_provider,
+                base_url,
+                client.responses.create,
+                model=model_name,
+                input=prompt,
             )
             if getattr(response, "status", None) != "completed":
                 raise ValueError(
@@ -847,8 +866,11 @@ def _generate_response(
             )
 
         response = trace_sdk_call(
-            llm_provider, base_url, client.chat.completions.create,
-            model=model_name, messages=[{"role": "user", "content": prompt}]
+            llm_provider,
+            base_url,
+            client.chat.completions.create,
+            model=model_name,
+            messages=[{"role": "user", "content": prompt}],
         )
         if response:
             if isinstance(response, ChatCompletion):
@@ -1036,13 +1058,14 @@ def generate_script(
         response = re.sub(r"\(.*?\)", "", response)
 
         # Split the script into paragraphs
-        paragraphs = response.split("\n\n")
+        raw_paragraphs = re.split(r"\n\s*\n+", response)
+        paragraphs = [p.strip() for p in raw_paragraphs if p.strip()]
 
         # Select the specified number of paragraphs
-        # selected_paragraphs = paragraphs[:paragraph_number]
+        selected_paragraphs = paragraphs[:paragraph_number]
 
         # Join the selected paragraphs into a single string
-        return "\n\n".join(paragraphs)
+        return "\n\n".join(selected_paragraphs)
 
     for i in range(_max_retries):
         try:
@@ -1115,6 +1138,7 @@ def generate_terms(
     amount: int = 5,
     match_script_order: bool = False,
     app_config=None,
+    terms_prompt: str = "",
     *,
     keyword_language: Literal["en", "zh"] = "en",
 ) -> List[str]:
@@ -1205,6 +1229,14 @@ def generate_terms(
 {language_reminder}
 """.strip()
 
+    custom_terms_prompt = str(terms_prompt or "").strip()
+    if custom_terms_prompt:
+        # Replace only the supported placeholder; literal JSON braces are safe.
+        prompt = custom_terms_prompt.replace("{amount}", str(amount)) + (
+            f"\n\nVideo subject: {video_subject}\nVideo script:\n{video_script}"
+            f"\nReturn exactly {amount} nonempty strings in a JSON array, with no extra text."
+        )
+
     logger.info(f"subject: {video_subject}, match_script_order: {match_script_order}")
 
     search_terms = []
@@ -1246,14 +1278,21 @@ def generate_terms(
         # repeated topics remain meaningful in chronological mode.
         if keyword_language == "zh":
             # 和任务实际发送的搜索词使用相同分隔规则，再限制条数并校验语言。
-            search_terms = utils.split_comma_separated_terms(
-                ", ".join(search_terms)
-            )[:amount]
+            search_terms = utils.split_comma_separated_terms(", ".join(search_terms))[
+                :amount
+            ]
             if not all(map(utils.contains_han, search_terms)):
-                logger.warning("some video search terms did not contain Chinese characters")
+                logger.warning(
+                    "some video search terms did not contain Chinese characters"
+                )
                 search_terms = []
         else:
-            search_terms = [term.strip() for term in search_terms if term.strip()][:amount]
+            search_terms = [term.strip() for term in search_terms if term.strip()][
+                :amount
+            ]
+        if custom_terms_prompt and len(search_terms) != amount:
+            logger.warning("scene prompt response did not contain the requested count")
+            search_terms = []
         if search_terms:
             break
         if i < _max_retries - 1:

@@ -26,6 +26,7 @@ from moviepy import (
     VideoClip,
     VideoFileClip,
     afx,
+    vfx,
 )
 from moviepy.video.tools.subtitles import SubtitlesClip
 from PIL import Image, ImageColor, ImageDraw, ImageFont, ImageOps
@@ -45,6 +46,7 @@ from app.services import bgm as bgm_service
 from app.services.utils import subtitle_shaping, video_effects
 from app.utils import file_security, logging_utils, utils
 from app.utils.subtitle_reader import moviepy_subtitles
+
 
 class SubClippedVideoClip:
     def __init__(
@@ -94,10 +96,14 @@ _CLIP_PROCESSING_CONCURRENCY = 1
 
 def _get_clip_processing_concurrency() -> int:
     try:
-        concurrency = int(config.app.get("video_clip_concurrency", _CLIP_PROCESSING_CONCURRENCY))
+        concurrency = int(
+            config.app.get("video_clip_concurrency", _CLIP_PROCESSING_CONCURRENCY)
+        )
     except (TypeError, ValueError):
         concurrency = _CLIP_PROCESSING_CONCURRENCY
     return max(1, min(8, concurrency))
+
+
 _DEFAULT_VIDEO_CODEC = "libx264"
 # ffmpeg 串联片段期间没有阶段日志，`subprocess.run` 又阻塞到进程退出，耗时拼接在
 # 日志上表现为“无输出”。这里按间隔记录存活信息，便于区分编码中与已经卡死。
@@ -127,6 +133,15 @@ _BT709_VIDEO_FILTER = (
     "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv"
 )
 _BT709_FFMPEG_PARAMS = ["-vf", _BT709_VIDEO_FILTER]
+
+# 本机编码默认线程数：历史默认 2 是在低配机上定的保守值，现代桌面 CPU
+# （如 16 线程）用 8 线程编码 720p/1080p 可接近线性加速且内存可控。
+# 上限 8，避免小机器上过度超配；调用方仍可通过 n_threads 显式覆盖。
+_DEFAULT_ENCODE_THREADS = min(8, os.cpu_count() or 4)
+# 中间产物（zoom 片段等一定会被再次转码）用 veryfast：编码快数倍，
+# 同 CRF 下画质差异在二次编码后可忽略；最终成片保持默认 preset 不降质。
+_INTERMEDIATE_ENCODE_PRESET = "veryfast"
+_IMAGE_CAMERA_MOVES = ("pan-left", "pan-right", "tilt", "zoom-out")
 
 
 def _get_subtitle_spring_scale(time_seconds: float, duration_seconds: float) -> float:
@@ -161,9 +176,7 @@ def _scale_subtitle_frame_on_canvas(frame: np.ndarray, scale: float) -> np.ndarr
     if frame.ndim == 2:
         # MoviePy 蒙版使用 0～1 浮点数，Pillow 的 L 模式使用 0～255；转换后
         # 再恢复原始类型和范围，确保 CompositeVideoClip 的透明度语义不变。
-        mask_image = Image.fromarray(
-            np.clip(frame * 255.0, 0, 255).astype(np.uint8)
-        )
+        mask_image = Image.fromarray(np.clip(frame * 255.0, 0, 255).astype(np.uint8))
         resized_mask = mask_image.resize(
             (scaled_width, scaled_height),
             Image.Resampling.BILINEAR,
@@ -418,7 +431,9 @@ def _get_temp_audio_dir(output_dir: str) -> str:
     return output_dir
 
 
-def _fallback_write_videofile(clip, output_file: str, failed_codec: str, reason: str, **kwargs):
+def _fallback_write_videofile(
+    clip, output_file: str, failed_codec: str, reason: str, **kwargs
+):
     """
     硬件编码失败后用 libx264 重试，只有重试成功才禁用该硬件编码器。
 
@@ -636,8 +651,12 @@ def concat_video_clips_with_ffmpeg(
     concat_list_file = None
     try:
         with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", prefix="ffmpeg-concat-", suffix=".txt",
-            dir=output_dir, delete=False,
+            mode="w",
+            encoding="utf-8",
+            prefix="ffmpeg-concat-",
+            suffix=".txt",
+            dir=output_dir,
+            delete=False,
         ) as fp:
             concat_list_file = fp.name
             for clip_file in clip_files:
@@ -665,7 +684,7 @@ def concat_video_clips_with_ffmpeg(
             "-c:v",
             codec,
             "-threads",
-            str(threads or 2),
+            str(threads or _DEFAULT_ENCODE_THREADS),
             "-vf",
             _BT709_VIDEO_FILTER,
             "-pix_fmt",
@@ -730,11 +749,17 @@ def _sanitize_image_file(image_path: str) -> str:
                 upright.load()
                 # Strip metadata after applying the camera's orientation.
                 # Palette transparency belongs to pixels, not removable metadata.
-                mode = "RGBA" if "A" in upright.getbands() or "transparency" in upright.info else "RGB"
+                mode = (
+                    "RGBA"
+                    if "A" in upright.getbands() or "transparency" in upright.info
+                    else "RGB"
+                )
                 if upright.mode in {"I;16", "I;16B", "I;16L"}:
                     # 16-bit grayscale samples span0..65535; an RGB cast either
                     # clips them to white or wraps when MoviePy encodes them.
-                    with upright.convert("I").point(lambda value: value / 257 + 0.5) as byte_range:
+                    with upright.convert("I").point(
+                        lambda value: value / 257 + 0.5
+                    ) as byte_range:
                         cleaned_image = byte_range.convert(mode)
                 else:
                     cleaned_image = upright.convert(mode)
@@ -747,7 +772,8 @@ def _sanitize_image_file(image_path: str) -> str:
                     f"{source_digest.hexdigest()}.sanitized.png",
                 )
                 descriptor, temp_path = tempfile.mkstemp(
-                    prefix=".image-sanitize-", suffix=".png",
+                    prefix=".image-sanitize-",
+                    suffix=".png",
                     dir=os.path.dirname(os.path.abspath(sanitized_path)),
                 )
                 os.close(descriptor)
@@ -775,7 +801,14 @@ def _open_image_clip_with_fallback(image_path: str):
     except Exception:
         orientation = 1
         image_mode = None
-    if orientation in range(2, 9) or image_mode in {"CMYK", "LA", "1", "I;16", "I;16B", "I;16L"}:
+    if orientation in range(2, 9) or image_mode in {
+        "CMYK",
+        "LA",
+        "1",
+        "I;16",
+        "I;16B",
+        "I;16L",
+    }:
         sanitized_path = _sanitize_image_file(image_path)
         return ImageClip(sanitized_path), sanitized_path
 
@@ -830,39 +863,40 @@ def _open_video_clip_quietly(video_path: str, audio: bool = False) -> VideoFileC
 def close_clip(clip):
     if clip is None:
         return
-        
+
     try:
         # close main resources
-        if hasattr(clip, 'reader') and clip.reader is not None:
+        if hasattr(clip, "reader") and clip.reader is not None:
             clip.reader.close()
-            
+
         # close audio resources
-        if hasattr(clip, 'audio') and clip.audio is not None:
-            if hasattr(clip.audio, 'reader') and clip.audio.reader is not None:
+        if hasattr(clip, "audio") and clip.audio is not None:
+            if hasattr(clip.audio, "reader") and clip.audio.reader is not None:
                 clip.audio.reader.close()
             del clip.audio
-            
+
         # close mask resources
-        if hasattr(clip, 'mask') and clip.mask is not None:
-            if hasattr(clip.mask, 'reader') and clip.mask.reader is not None:
+        if hasattr(clip, "mask") and clip.mask is not None:
+            if hasattr(clip.mask, "reader") and clip.mask.reader is not None:
                 clip.mask.reader.close()
             del clip.mask
-            
+
         # handle child clips in composite clips
-        if hasattr(clip, 'clips') and clip.clips:
+        if hasattr(clip, "clips") and clip.clips:
             for child_clip in clip.clips:
                 if child_clip is not clip:  # avoid possible circular references
                     close_clip(child_clip)
-            
+
         # clear clip list
-        if hasattr(clip, 'clips'):
+        if hasattr(clip, "clips"):
             clip.clips = []
-            
+
     except Exception as e:
         logger.error(f"failed to close clip: {str(e)}")
-    
+
     del clip
     gc.collect()
+
 
 def delete_files(files: List[str] | str):
     if isinstance(files, str):
@@ -895,9 +929,7 @@ def get_bgm_file(bgm_type: str = "random", bgm_file: str = ""):
         except ValueError as exc:
             # API 请求里的 bgm_file 来自用户输入，只允许解析到用户 BGM 或内置
             # 歌曲目录，阻止 MoviePy 读取配置、密钥等任意服务器文件。
-            logger.warning(
-                f"reject unsafe bgm file: {bgm_file}, error: {str(exc)}"
-            )
+            logger.warning(f"reject unsafe bgm file: {bgm_file}, error: {str(exc)}")
             return ""
         return resolved_bgm_file
 
@@ -962,15 +994,277 @@ def _fit_clip_to_canvas(
     scale_factor = min(width_scale, height_scale)
     resized_width = max(1, min(target_width, int(source_width * scale_factor)))
     resized_height = max(1, min(target_height, int(source_height * scale_factor)))
-    resized_clip = clip.resized(
-        new_size=(resized_width, resized_height)
-    ).with_position("center")
+    resized_clip = clip.resized(new_size=(resized_width, resized_height)).with_position(
+        "center"
+    )
     # The composite's own black background is the letterbox canvas. It is
     # opaque, so MoviePy does not build and encode a full-frame transparency
     # mask for every frame.
     return video_effects.OpaqueCompositeVideoClip(
         [resized_clip], size=(target_width, target_height)
     ).with_duration(clip.duration)
+
+
+def is_beat_length_mode(params) -> bool:
+    from app.services import voice
+
+    return (
+        getattr(params, "content_vertical", "none") == "type_beat"
+        and bool(getattr(params, "beat_length_mode", False))
+        and voice.is_no_voice(getattr(params, "voice_name", ""))
+    )
+
+
+def is_diy_step_mode(params) -> bool:
+    return (
+        getattr(params, "content_vertical", "none") == "diy"
+        and getattr(params, "video_source", "") == "firefly"
+    )
+
+
+def _beat_cut_times(events, duration: float, max_clip_duration: float) -> list[float]:
+    """Choose detected events near the hold limit, with uniform cuts in quiet gaps."""
+    max_hold = max(float(max_clip_duration), 1 / fps)
+    points = sorted(
+        {
+            round(float(event) * fps) / fps
+            for event in events
+            if math.isfinite(float(event)) and 0 < float(event) < duration
+        }
+    )
+    cuts = [0.0]
+    while duration - cuts[-1] > max_hold + 1 / fps:
+        start = cuts[-1]
+        limit = start + max_hold
+        candidates = [
+            point for point in points if start + max_hold / 2 <= point <= limit
+        ]
+        if not candidates:
+            candidates = [
+                point
+                for point in points
+                if start + min(0.5, max_hold / 2) <= point <= limit
+            ]
+        cut = candidates[-1] if candidates else round(limit * fps) / fps
+        if cut <= start:
+            break
+        cuts.append(cut)
+    cuts.append(float(duration))
+    return cuts
+
+
+def validate_beat_cut_times(cut_times, duration: float) -> list[float]:
+    """Validate a caller-supplied canonical scene timeline against the beat duration."""
+    if not isinstance(cut_times, (list, tuple)) or len(cut_times) < 2:
+        raise ValueError("beat cut times must contain at least start and end")
+    if len(cut_times) > 51:
+        raise ValueError("beat cut times support at most 50 scenes")
+
+    try:
+        points = [float(value) for value in cut_times]
+        target_duration = float(duration)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("beat cut times must be numeric") from exc
+
+    if (
+        not math.isfinite(target_duration)
+        or target_duration <= 0
+        or any(not math.isfinite(value) or value < 0 for value in points)
+    ):
+        raise ValueError("beat cut times and duration must be finite and non-negative")
+
+    tolerance = max(0.05, 1 / fps)
+    if abs(points[0]) > tolerance:
+        raise ValueError("beat cut times must start at zero")
+    if abs(points[-1] - target_duration) > tolerance:
+        raise ValueError("beat cut times must end at the beat duration")
+
+    points[0] = 0.0
+    points[-1] = target_duration
+    minimum_hold = 1 / fps
+    for previous, current in zip(points, points[1:]):
+        if current - previous < minimum_hold:
+            raise ValueError(
+                "beat cut times must strictly increase by at least one frame"
+            )
+    return points
+
+
+def analyze_beat(
+    audio_file: str, duration: float, max_clip_duration: float, bpm: float = 0.0
+) -> dict:
+    import librosa
+
+    try:
+        samples, sample_rate = librosa.load(audio_file, sr=22050, mono=True)
+        envelope = librosa.onset.onset_strength(y=samples, sr=sample_rate)
+        options = {"bpm": bpm} if bpm > 0 else {}
+        tempo, beats = librosa.beat.beat_track(
+            onset_envelope=envelope, sr=sample_rate, units="time", **options
+        )
+        onsets = librosa.onset.onset_detect(
+            onset_envelope=envelope, sr=sample_rate, units="time"
+        )
+        detected_bpm = float(np.asarray(tempo).reshape(-1)[0])
+        if not math.isfinite(detected_bpm) or detected_bpm < 0:
+            detected_bpm = 0.0
+        events = beats if len(beats) else onsets
+        return {
+            "bpm": float(bpm) if bpm > 0 else round(detected_bpm, 1),
+            "cut_times": _beat_cut_times(events, duration, max_clip_duration),
+        }
+    except (OSError, ValueError, RuntimeError, IndexError) as exc:
+        logger.warning(
+            f"Beat detection unavailable; using uniform cuts: {type(exc).__name__}"
+        )
+        return {
+            "bpm": float(bpm),
+            "cut_times": _beat_cut_times([], duration, max_clip_duration),
+        }
+
+
+def _plan_timed_clips(
+    items: list[SubClippedVideoClip], cut_times: list[float], clip_speed: float
+) -> list[SubClippedVideoClip]:
+    if not items:
+        return []
+    planned = []
+    for index, (start, end) in enumerate(zip(cut_times, cut_times[1:])):
+        duration = end - start
+        if not math.isfinite(duration) or duration <= 0:
+            raise ValueError("cut times must increase and be finite")
+        # Quantize global boundaries, so fractional holds cannot lose one
+        # frame per scene or accumulate timing drift across the narration.
+        end_frame = (
+            math.ceil(round(end * fps, 9))
+            if index == len(cut_times) - 2
+            else round(end * fps)
+        )
+        duration = max(1, end_frame - round(start * fps)) / fps
+        source = items[index % len(items)]
+        planned.append(
+            SubClippedVideoClip(
+                file_path=source.file_path,
+                start_time=source.start_time,
+                end_time=min(
+                    source.end_time, source.start_time + duration * clip_speed
+                ),
+                width=source.width,
+                height=source.height,
+                duration=duration,
+                source_file_path=source.source_file_path,
+            )
+        )
+    return planned
+
+
+def _write_beat_card(filename: str, text: str, width: int, font_name: str) -> None:
+    card_width = max(1, min(int(width * 0.86), 1200))
+    font_size = max(12, int(card_width / 24))
+    font_path = file_security.resolve_path_within_directory(utils.font_dir(), font_name)
+    font = ImageFont.truetype(font_path, font_size)
+    text = " ".join(text.split())
+    while font.getlength(text) > card_width * 0.9 and font_size > 8:
+        font_size -= 1
+        font = ImageFont.truetype(font_path, font_size)
+    card_height = max(24, font_size * 3)
+    card = Image.new("RGBA", (card_width, card_height), (0, 0, 0, 190))
+    ImageDraw.Draw(card).text(
+        (card_width / 2, card_height / 2),
+        text,
+        font=font,
+        fill=(238, 245, 245, 255),
+        anchor="mm",
+    )
+    card.save(filename, format="PNG")
+
+
+def apply_type_beat_visuals(
+    video_path: str, params: VideoParams, bpm: float = 0.0
+) -> None:
+    """Atomically apply noir filters and optional cards, preserving the encoded beat."""
+    cards = []
+    if params.beat_overlay_cards:
+        details = [f"{bpm:g} BPM"] if bpm > 0 else []
+        if params.beat_key.strip():
+            details.append(params.beat_key.strip())
+        if details:
+            cards.append((" · ".join(details), "opening"))
+        if params.beat_lease_url.strip():
+            cards.append(("lease via description", "closing"))
+    if not params.beat_visual_effects and not cards:
+        return
+
+    clip = _open_video_clip_quietly(video_path)
+    try:
+        width, height = clip.size
+        duration = float(clip.duration)
+    finally:
+        close_clip(clip)
+    if not math.isfinite(duration) or duration <= 0:
+        raise ValueError("invalid type-beat video duration")
+    with tempfile.TemporaryDirectory(
+        prefix="beat-effects-", dir=os.path.dirname(video_path)
+    ) as work:
+        command = [utils.get_ffmpeg_binary(), "-y", "-i", video_path]
+        for index, (text, _) in enumerate(cards):
+            card_file = os.path.join(work, f"card-{index}.png")
+            _write_beat_card(
+                card_file, text, width, params.font_name or "STHeitiMedium.ttc"
+            )
+            command.extend(["-loop", "1", "-i", card_file])
+        filters = (
+            "eq=brightness='0.012*sin(2*PI*t*2)':eval=frame,"
+            "noise=alls=5:allf=t+u,vignette=PI/5"
+            if params.beat_visual_effects
+            else "null"
+        )
+        chain = [f"[0:v]{filters}[base]"]
+        current = "base"
+        for index, (_, position) in enumerate(cards):
+            window = (
+                f"between(t,0,{min(3.0, duration / 3):.6f})"
+                if position == "opening"
+                else f"gte(t,{max(0.0, duration - min(3.0, duration / 3)):.6f})"
+            )
+            output = f"card{index}"
+            chain.append(
+                f"[{current}][{index + 1}:v]overlay=x=(W-w)/2:y=H-h-{max(8, int(height * 0.08))}:"
+                f"enable='{window}'[{output}]"
+            )
+            current = output
+        chain.append(f"[{current}]{_BT709_VIDEO_FILTER}[final]")
+        output_file = os.path.join(work, "filtered.mp4")
+        command.extend(
+            [
+                "-filter_complex",
+                ";".join(chain),
+                "-map",
+                "[final]",
+                "-map",
+                "0:a?",
+                "-c:v",
+                "libx264",
+                "-preset",
+                _INTERMEDIATE_ENCODE_PRESET,
+                "-crf",
+                "18",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "copy",
+                "-t",
+                f"{duration:.9f}",
+                "-threads",
+                str(params.n_threads or _DEFAULT_ENCODE_THREADS),
+                "-movflags",
+                "+faststart",
+                output_file,
+            ]
+        )
+        with _stage_heartbeat("type-beat visual effects"):
+            subprocess.run(command, capture_output=True, timeout=600, check=True)
+        os.replace(output_file, video_path)
 
 
 def combine_videos(
@@ -981,30 +1275,52 @@ def combine_videos(
     video_concat_mode: VideoConcatMode = VideoConcatMode.random,
     video_transition_mode: VideoTransitionMode = None,
     max_clip_duration: int = 5,
-    threads: int = 2,
+    threads: int = _DEFAULT_ENCODE_THREADS,
     clip_speed: float = 1.0,
     video_fit_mode: VideoFitMode = VideoFitMode.cover,
     source_usage: dict[str, int] | None = None,
     source_groups: dict[str, str] | None = None,
     used_video_paths: List[str] | None = None,
     progress_callback: Callable[[float], None] | None = None,
+    target_duration: float | None = None,
+    cut_times: list[float] | None = None,
+    strict_cut_order: bool = False,
 ) -> str:
     # Direct callers and persisted tasks can still supply the raw string.
     # Normalize it once for all downstream enum access.
     video_concat_mode = VideoConcatMode(video_concat_mode or VideoConcatMode.random)
-    audio_clip = AudioFileClip(audio_file)
-    try:
-        # 这里只需要读取旁白音频时长来决定素材视频拼接长度；后续不会再使用
-        # audio_clip。读取完成后立即关闭，避免早退或异常路径泄漏文件句柄。
-        audio_duration = audio_clip.duration
-    finally:
-        close_clip(audio_clip)
+    if strict_cut_order and (
+        cut_times is None
+        or len(video_paths) != len(cut_times) - 1
+        or video_concat_mode != VideoConcatMode.sequential
+    ):
+        raise ValueError("DIY requires one ordered video per paragraph")
+    audio_duration = target_duration
+    if audio_file or target_duration is None:
+        audio_clip = AudioFileClip(audio_file)
+        try:
+            # 这里只需要读取旁白音频时长来决定素材视频拼接长度；后续不会再使用
+            # audio_clip。读取完成后立即关闭，避免早退或异常路径泄漏文件句柄。
+            audio_duration = audio_clip.duration
+        finally:
+            close_clip(audio_clip)
     logger.info(f"audio duration: {audio_duration} seconds")
     logger.info(f"maximum clip duration: {max_clip_duration} seconds")
-    required_video_duration = _get_required_video_duration(audio_duration)
+    required_video_duration = (
+        float(target_duration)
+        if target_duration is not None
+        else _get_required_video_duration(audio_duration)
+    )
+    if not math.isfinite(required_video_duration) or required_video_duration <= 0:
+        raise ValueError("invalid target video duration")
+    duration_basis = (
+        "explicit target"
+        if target_duration is not None
+        else f"audio duration + {_VIDEO_DURATION_SAFETY_MARGIN:.2f}s safety margin"
+    )
     logger.info(
         f"required video duration: {required_video_duration:.2f} seconds "
-        f"(audio duration + {_VIDEO_DURATION_SAFETY_MARGIN:.2f}s safety margin)"
+        f"({duration_basis})"
     )
 
     # 兼容 API 直接调用时未传转场模式的情况，避免后续访问 .value 时崩溃。
@@ -1052,15 +1368,22 @@ def combine_videos(
             logger.warning(
                 f"skipping unreadable video source: path={video_path}, error={exc}"
             )
+            if strict_cut_order:
+                raise RuntimeError("a DIY paragraph video is unreadable") from exc
             continue
         finally:
             close_clip(clip)
-        
+
         start_time = 0
         segments = []
 
         while start_time < clip_duration:
-            end_time = min(start_time + source_clip_duration, clip_duration)
+            end_time = (
+                clip_duration
+                if cut_times is not None
+                and video_concat_mode == VideoConcatMode.sequential
+                else min(start_time + source_clip_duration, clip_duration)
+            )
 
             # 保留所有有效分段。
             # 这样既不会丢掉“整段视频本身就短于 max_clip_duration”的素材，
@@ -1088,9 +1411,18 @@ def combine_videos(
     subclipped_items = _prioritize_unique_source_clips(
         subclipped_items=subclipped_items,
         concat_mode=video_concat_mode,
-        **({"source_usage": source_usage, "source_groups": source_groups}
-           if source_usage is not None else {}),
+        **(
+            {"source_usage": source_usage, "source_groups": source_groups}
+            if source_usage is not None
+            else {}
+        ),
     )
+
+    if cut_times is not None:
+        subclipped_items = _plan_timed_clips(
+            subclipped_items, cut_times, normalized_clip_speed
+        )
+
     # Sequential mode appends its later slices after this index. They only fill
     # narration that the first slices leave uncovered.
     first_item_count = len(subclipped_items)
@@ -1099,9 +1431,9 @@ def combine_videos(
         sources = dict.fromkeys(item.source_file_path for item in subclipped_items)
         rounds = itertools.zip_longest(*(later_items[source] for source in sources))
         subclipped_items += [item for row in rounds for item in row if item is not None]
-        
+
     logger.debug(f"total subclipped items: {len(subclipped_items)}")
-    
+
     # Add downloaded clips over and over until the duration of the audio (max_duration) has been reached
     def process_one_clip(indexed_item):
         """把一个源片段裁剪、变速、转场后写出，失败时返回 None。"""
@@ -1152,9 +1484,13 @@ def combine_videos(
             elif transition_value == VideoTransitionMode.fade_out.value:
                 clip = video_effects.fadeout_transition(clip, transition_duration)
             elif transition_value == VideoTransitionMode.slide_in.value:
-                clip = video_effects.slidein_transition(clip, transition_duration, shuffle_side)
+                clip = video_effects.slidein_transition(
+                    clip, transition_duration, shuffle_side
+                )
             elif transition_value == VideoTransitionMode.slide_out.value:
-                clip = video_effects.slideout_transition(clip, transition_duration, shuffle_side)
+                clip = video_effects.slideout_transition(
+                    clip, transition_duration, shuffle_side
+                )
             elif transition_value == VideoTransitionMode.zoom_in.value:
                 clip = video_effects.zoomin_transition(clip, 1)
             elif transition_value == VideoTransitionMode.zoom_out.value:
@@ -1163,15 +1499,27 @@ def combine_videos(
                 transition_funcs = [
                     lambda c: video_effects.fadein_transition(c, transition_duration),
                     lambda c: video_effects.fadeout_transition(c, transition_duration),
-                    lambda c: video_effects.slidein_transition(c, transition_duration, shuffle_side),
-                    lambda c: video_effects.slideout_transition(c, transition_duration, shuffle_side),
+                    lambda c: video_effects.slidein_transition(
+                        c, transition_duration, shuffle_side
+                    ),
+                    lambda c: video_effects.slideout_transition(
+                        c, transition_duration, shuffle_side
+                    ),
                     lambda c: video_effects.zoomin_transition(c, 1),
                     lambda c: video_effects.zoomout_transition(c, 1),
                 ]
                 shuffle_transition = random.choice(transition_funcs)
                 clip = shuffle_transition(clip)
 
-            if clip.duration > max_clip_duration:
+            if cut_times is not None:
+                # MoviePy floors duration * fps. A tiny frame fraction prevents
+                # floating point roundoff from dropping an intended final frame.
+                target_hold = (round(subclipped_item.duration * fps) + 1e-7) / fps
+                if clip.duration < target_hold:
+                    clip = clip.with_effects([vfx.Loop(duration=target_hold)])
+                else:
+                    clip = clip.subclipped(0, target_hold)
+            elif clip.duration > max_clip_duration:
                 clip = clip.subclipped(0, max_clip_duration)
 
             # Write each candidate clip to a unique temporary file. Threads must not
@@ -1218,21 +1566,24 @@ def combine_videos(
     process_clip_in_task_scope = logging_utils.bind_log_scope(process_one_clip)
     clip_processing_workers = 1
     if len(subclipped_items) >= 2:
-        clip_processing_workers = min(_get_clip_processing_concurrency(), len(subclipped_items))
+        clip_processing_workers = min(
+            _get_clip_processing_concurrency(), len(subclipped_items)
+        )
     with ThreadPoolExecutor(
         max_workers=clip_processing_workers,
         thread_name_prefix="clip-process",
     ) as executor:
         next_candidate_index = 0
-        while (
-            next_candidate_index < len(subclipped_items)
-            and video_duration < required_video_duration
+        while next_candidate_index < len(subclipped_items) and (
+            strict_cut_order or video_duration < required_video_duration
         ):
             remaining_duration = required_video_duration - video_duration
             batch = []
             batch_duration = 0.0
             candidate_index = next_candidate_index
-            while candidate_index < len(subclipped_items) and batch_duration < remaining_duration:
+            while candidate_index < len(subclipped_items) and (
+                strict_cut_order or batch_duration < remaining_duration
+            ):
                 if (
                     candidate_index >= first_item_count
                     and video_duration + batch_duration >= audio_duration
@@ -1243,16 +1594,29 @@ def combine_videos(
                     break
                 subclipped_item = subclipped_items[candidate_index]
                 source_duration = subclipped_item.end_time - subclipped_item.start_time
-                output_duration = min(
-                    max_clip_duration,
-                    source_duration / normalized_clip_speed,
+                output_duration = (
+                    subclipped_item.duration
+                    if cut_times is not None
+                    else min(max_clip_duration, source_duration / normalized_clip_speed)
                 )
                 batch.append((candidate_index, subclipped_item))
                 batch_duration += output_duration
                 candidate_index += 1
             if not batch:
                 break
-            for processed_clip in executor.map(process_clip_in_task_scope, batch):
+            batch_results = executor.map(process_clip_in_task_scope, batch)
+            if strict_cut_order:
+                batch_results = list(batch_results)
+                if any(clip is None for clip in batch_results):
+                    delete_files(
+                        [
+                            clip.file_path
+                            for clip in [*processed_clips, *batch_results]
+                            if clip is not None
+                        ]
+                    )
+                    raise RuntimeError("could not render every DIY paragraph video")
+            for processed_clip in batch_results:
                 if processed_clip is None:
                     continue
                 processed_clips.append(processed_clip)
@@ -1267,9 +1631,9 @@ def combine_videos(
                     progress_callback, video_duration, required_video_duration
                 )
             next_candidate_index = candidate_index
-    
+
     # loop processed clips until the video duration covers the audio duration and the small safety margin.
-    if video_duration < required_video_duration:
+    if video_duration < required_video_duration and not strict_cut_order:
         logger.warning(
             f"video duration ({video_duration:.2f}s) is shorter than required duration "
             f"({required_video_duration:.2f}s), looping clips to match audio length."
@@ -1283,9 +1647,9 @@ def combine_videos(
         logger.info(
             f"video duration: {video_duration:.2f}s, audio duration: {audio_duration:.2f}s, "
             f"required duration: {required_video_duration:.2f}s, "
-            f"looped {len(processed_clips)-len(base_clips)} clips"
+            f"looped {len(processed_clips) - len(base_clips)} clips"
         )
-     
+
     # merge video clips progressively, avoid loading all videos at once to avoid memory overflow
     logger.info("starting clip merging process")
     if not processed_clips:
@@ -1293,7 +1657,7 @@ def combine_videos(
             raise RuntimeError("no readable video clips available for merging")
         logger.warning("no clips available for merging")
         return combined_video_path
-    
+
     clip_files = [clip.file_path for clip in processed_clips]
     logger.info(f"concatenating {len(clip_files)} clips with ffmpeg")
     try:
@@ -1316,12 +1680,14 @@ def combine_videos(
         # FFmpeg failures and timeouts must not strand one encoded MP4 per clip.
         # Repeated clips share a path; delete_files already deduplicates them.
         delete_files(clip_files)
-            
+
     logger.info("video combining completed")
     return combined_video_path
 
 
-def wrap_text(text, max_width, font="Arial", fontsize=60, *, shaped=None, fallbacks=None):
+def wrap_text(
+    text, max_width, font="Arial", fontsize=60, *, shaped=None, fallbacks=None
+):
     # 字幕换行必须在真正创建 TextClip 前完成，否则 MoviePy 只会按原始文本
     # 计算渲染区域。这里用 PIL 按当前字体和字号测量宽度，确保每一行都尽量
     # 控制在视频可用宽度内，避免大字号或中文长句直接溢出画面。
@@ -1335,7 +1701,12 @@ def wrap_text(text, max_width, font="Arial", fontsize=60, *, shaped=None, fallba
         # then character wrapping can split an otherwise fitting word.
         wrapped_lines = [
             wrap_text(
-                line, max_width, font=font, fontsize=fontsize, shaped=shaped, fallbacks=fallbacks
+                line,
+                max_width,
+                font=font,
+                fontsize=fontsize,
+                shaped=shaped,
+                fallbacks=fallbacks,
             )
             for line in text.split("\n")
         ]
@@ -1468,7 +1839,7 @@ def wrap_text(text, max_width, font="Arial", fontsize=60, *, shaped=None, fallba
         candidate_width, _ = get_text_size(candidate)
         if candidate_width <= max_width:
             lines[index] = candidate
-            lines[index - 1] = lines[index - 1][:-len(last_unit)]
+            lines[index - 1] = lines[index - 1][: -len(last_unit)]
 
     result = "\n".join(
         direction_mark + line.strip() for line in lines if line.strip()
@@ -1689,7 +2060,9 @@ def generate_video(
         phrase = subtitle_item[1]
         shaped = subtitle_shaping.needs_shaping(phrase)
         clip_font = shaped_font if shaped else font_path
-        clip_fallbacks = subtitle_shaping.fallback_fonts(shaped_font, font_path) if shaped else []
+        clip_fallbacks = (
+            subtitle_shaping.fallback_fonts(shaped_font, font_path) if shaped else []
+        )
         max_width = video_width * 0.9
         bg_color = resolve_subtitle_background_color()
         rounded_bg_enabled = bool(
@@ -1728,10 +2101,7 @@ def generate_video(
         # 一个更保守的高度，把行间距和额外上下留白一并算进去，保证字幕
         # 背景框与文字本身都能完整渲染出来。
         clip_h = int(
-            txt_height
-            + vertical_padding
-            + (interline * line_count)
-            + stroke_padding
+            txt_height + vertical_padding + (interline * line_count) + stroke_padding
         )
 
         if rounded_bg_enabled:
@@ -1869,7 +2239,11 @@ def generate_video(
             _clip = _clip.with_position(("center", video_height * 0.95 - _clip.h))
         elif params.subtitle_position == "top":
             _clip = _clip.with_position(("center", video_height * 0.05))
-        elif params.subtitle_position in ("two_thirds_bottom", "two_thirds", "2/3_bottom"):
+        elif params.subtitle_position in (
+            "two_thirds_bottom",
+            "two_thirds",
+            "2/3_bottom",
+        ):
             # 2/3 from the bottom = 1/3 from the top: y = (video_height - _clip.h) * (1/3)
             y_two_thirds = (video_height - _clip.h) / 3.0
             _clip = _clip.with_position(("center", y_two_thirds))
@@ -1896,8 +2270,14 @@ def generate_video(
         )
         voice_source_clip = clip_stack.enter_context(AudioFileClip(audio_path))
         video_clip = source_video_clip
+        audio_volume = (
+            params.bgm_volume if is_beat_length_mode(params) else params.voice_volume
+        )
+        # voice_volume/bgm_volume are nullable in the schema; None means "keep
+        # the source level", so skip the volume effect instead of feeding None
+        # into MultiplyVolume (moviepy raises TypeError on None * float).
         audio_clip = voice_source_clip.with_effects(
-            [afx.MultiplyVolume(1.0 if params.voice_volume is None else params.voice_volume)]
+            [afx.MultiplyVolume(audio_volume)] if audio_volume is not None else []
         )
 
         def make_textclip(text):
@@ -1935,9 +2315,7 @@ def generate_video(
             )
             clip_stack.callback(video_clip.close)
 
-        bgm_enabled = bgm_service.should_use_bgm(
-            params.bgm_type, params.bgm_volume
-        )
+        bgm_enabled = bgm_service.should_use_bgm(params.bgm_type, params.bgm_volume)
         if not bgm_enabled and params.bgm_type:
             # 所有 BGM 来源共用这一条短路规则。音量不大于 0 时不能解析随机或
             # 自定义文件，也不能加载提供商返回的文件，避免无意义的 IO 和混音。
@@ -1961,7 +2339,11 @@ def generate_video(
         bgm_mix_succeeded = True
         if bgm_file:
             try:
-                bgm_effects = [afx.MultiplyVolume(params.bgm_volume)]
+                bgm_effects = (
+                    [afx.MultiplyVolume(params.bgm_volume)]
+                    if params.bgm_volume is not None
+                    else []
+                )
                 # 服务内解析的随机/自定义音乐可能比成片短，需要循环铺满；任务层
                 # 通过 override 传入的文件表示提供商已经完成时长适配。这里依据
                 # 文件来源决定是否循环，避免今后每增加一个提供商都修改名称白名单。
@@ -1996,11 +2378,27 @@ def generate_video(
                 audio_fps=output_audio_fps,
                 audio_bitrate=audio_bitrate,
                 temp_audiofile_path=_get_temp_audio_dir(output_dir),
-                threads=params.n_threads or 2,
+                threads=params.n_threads or _DEFAULT_ENCODE_THREADS,
                 logger=None,
                 fps=fps,
             )
         return bgm_mix_succeeded
+
+
+def _probe_image_size(image_path: str) -> tuple[int, int]:
+    """
+    读取图片宽高并取偶数（H.264 要求偶数尺寸）。失败时抛错，由调用方
+    按各自素材源的失败约定处理。
+    """
+    from PIL import Image as _PILImage
+
+    with _PILImage.open(image_path) as img:
+        width, height = img.size
+    width -= width % 2
+    height -= height % 2
+    if width <= 0 or height <= 0:
+        raise ValueError(f"invalid image dimensions: {width}x{height}")
+    return width, height
 
 
 # 放大模式的渲染方式已改为亚像素插值，输出像素与旧版本不同。文件名带上这个
@@ -2035,8 +2433,12 @@ def _smooth_zoom_clip(clip, zoom_amount: float):
         scale = 1.0 + zoom_amount * progress
         # 输出像素 (x, y) 取自原图 (cx + (x - cx) / s, cy + (y - cy) / s)。
         coefficients = (
-            1 / scale, 0, center_x - center_x / scale,
-            0, 1 / scale, center_y - center_y / scale,
+            1 / scale,
+            0,
+            center_x - center_x / scale,
+            0,
+            1 / scale,
+            center_y - center_y / scale,
         )
         return image.transform(
             (width, height), Image.AFFINE, coefficients, resample=resample
@@ -2055,15 +2457,119 @@ def _smooth_zoom_clip(clip, zoom_amount: float):
     return zoomed.with_position("center")
 
 
-def render_image_zoom_video(
-    image_path: str, clip_duration: int = 5, image_motion: ImageMotion = ImageMotion.zoom
+def _render_image_zoom_video_ffmpeg(
+    image_path: str, clip_duration: float, *, clip_index: int | None = None
 ) -> str:
     """
-    将单张图片渲染为静止或缓慢放大的 mp4 片段，返回输出文件路径。
+    用 ffmpeg zoompan 实现 Ken Burns 缓慢放大（替代 MoviePy 逐帧 resize）。
 
-    local 素材预处理和 OpenAI 兼容文生图素材共用这段"图片 → 片段"渲染
-    逻辑：默认保留每秒约 3% 的动态放大，静止模式只固定播放时长。
-    此设置与片段转场独立。渲染异常由调用方按各自素材源的失败约定处理。
+    MoviePy 的 ``resized(lambda t: ...)`` 每一帧都用 PIL 按浮点倍数重采样，
+    帧间取整误差表现为肉眼可见的抖动。zoompan 在滤镜内按子像素精度推进，
+    运动完全平滑。滤镜参数遵循 ffmpeg-skill 的 insert.py 做法：先把静帧
+    放大到输出尺寸的 ``upscale`` 倍再取窗口，保证放大末端仍有真实像素；
+    缩放速率与旧实现一致（每秒约 3%，5 秒片段终点 1.15 倍）。
+    """
+    fps = 30
+    duration = (
+        max(float(clip_duration), 1 / fps)
+        if clip_index is not None
+        else max(int(clip_duration), 1)
+    )
+    if not math.isfinite(duration):
+        raise ValueError("image clip duration must be finite")
+    frames = max(
+        1,
+        math.ceil(duration * fps) if clip_index is not None else round(duration * fps),
+    )
+    amount = 1.12 if clip_index is not None else 1 + duration * 0.03
+    step = (amount - 1) / frames
+    out_w, out_h = _probe_image_size(image_path)
+    upscale = max(2, math.ceil(amount))
+    big_w, big_h = out_w * upscale, out_h * upscale
+    zexpr = f"if(eq(on,0),1,min(zoom+{step:.8f},{amount:g}))"
+    xexpr = "iw/2-(iw/zoom/2)"
+    yexpr = "ih/2-(ih/zoom/2)"
+    move = ""
+    if clip_index is not None:
+        move = _IMAGE_CAMERA_MOVES[clip_index % len(_IMAGE_CAMERA_MOVES)]
+        progress = f"on/{max(frames - 1, 1)}"
+        zexpr = f"{amount:g}"
+        if move == "pan-left":
+            xexpr = f"(iw-iw/zoom)*(1-{progress})"
+        elif move == "pan-right":
+            xexpr = f"(iw-iw/zoom)*{progress}"
+        elif move == "tilt":
+            yexpr = f"(ih-ih/zoom)*{progress}"
+        else:
+            zexpr = f"max(1,{amount:g}-{(amount - 1) / max(frames - 1, 1):.10f}*on)"
+    vf = (
+        f"scale={big_w}:{big_h}:force_original_aspect_ratio=increase,"
+        f"crop={big_w}:{big_h},"
+        f"zoompan=z='{zexpr}':x='{xexpr}':y='{yexpr}':"
+        f"d={frames}:s={out_w}x{out_h}:fps={fps},"
+        "setsar=1,"
+        f"{_BT709_VIDEO_FILTER}"
+    )
+    video_file = (
+        f"{image_path}.zoom-{duration:.6f}-{move}.mp4"
+        if move
+        else f"{image_path}.zoom-{duration}.mp4"
+    )
+    descriptor, temp_path = tempfile.mkstemp(
+        prefix=".image-zoom-",
+        suffix=".mp4",
+        dir=os.path.dirname(os.path.abspath(video_file)),
+    )
+    os.close(descriptor)
+    try:
+        command = [
+            utils.get_ffmpeg_binary(),
+            "-y",
+            "-loop",
+            "1",
+            "-i",
+            image_path,
+            "-t",
+            f"{duration:.6f}" if move else f"{duration:.3f}",
+            "-vf",
+            vf,
+            "-r",
+            str(fps),
+            "-an",
+            "-c:v",
+            "libx264",
+            "-preset",
+            _INTERMEDIATE_ENCODE_PRESET,
+            "-crf",
+            "18",
+            "-pix_fmt",
+            "yuv420p",
+            "-threads",
+            str(_DEFAULT_ENCODE_THREADS),
+            temp_path,
+        ]
+        logger.debug(
+            "rendering ken burns clip with ffmpeg zoompan: "
+            f"image={image_path}, size={out_w}x{out_h}, "
+            f"frames={frames}, amount={amount:.3f}"
+        )
+        subprocess.run(command, capture_output=True, text=True, timeout=300, check=True)
+    except Exception:
+        delete_files(temp_path)
+        raise
+    os.replace(temp_path, video_file)
+    return video_file
+
+
+def _render_image_zoom_video_moviepy(
+    image_path: str,
+    clip_duration: float,
+    image_motion: ImageMotion = ImageMotion.zoom,
+) -> str:
+    """
+    MoviePy 渲染（逐帧 resize，有轻微抖动）。静止模式（ImageMotion.static）
+    只固定播放时长；放大模式仅在 ffmpeg zoompan 路径不可用时作为兜底，
+    保证极端环境下仍有片段可拼接。
     """
     motion = ImageMotion(image_motion)
     clip, _ = _open_image_clip_with_fallback(image_path)
@@ -2091,7 +2597,9 @@ def render_image_zoom_video(
             if clip.mask is not None:
                 source_digest.update(clip.mask.get_frame(0).tobytes())
             source_identity = source_digest.hexdigest()
-            duration_identity = hashlib.sha256(str(clip_duration).encode()).hexdigest()[:16]
+            duration_identity = hashlib.sha256(str(clip_duration).encode()).hexdigest()[
+                :16
+            ]
             motion_tag = _ZOOM_CACHE_TAG if motion == ImageMotion.zoom else ""
             video_file = os.path.join(
                 os.path.dirname(image_path),
@@ -2117,8 +2625,45 @@ def render_image_zoom_video(
             delete_files(temp_path)
 
 
+def render_image_zoom_video(
+    image_path: str,
+    clip_duration: float = 5,
+    image_motion: ImageMotion = ImageMotion.zoom,
+    *,
+    clip_index: int | None = None,
+) -> str:
+    """
+    将单张本地图片渲染为静止或缓慢放大的 mp4 片段，返回输出文件路径。
+
+    local 素材预处理和文生图素材共用这段"图片 → 片段"渲染逻辑：按
+    clip_duration 固定时长播放。默认叠加每秒约 3% 的动态放大（或 DIY
+    步骤的 clip_index 镜头运动），走 ffmpeg zoompan（子像素平滑）；失败时
+    回退 MoviePy 逐帧 resize。image_motion 为 static 时只固定播放时长，
+    不做任何镜头运动。渲染异常由调用方按各自素材源的失败约定处理。
+    """
+    motion = ImageMotion(image_motion)
+    if motion == ImageMotion.static:
+        return _render_image_zoom_video_moviepy(image_path, clip_duration, motion)
+    try:
+        camera_options = {"clip_index": clip_index} if clip_index is not None else {}
+        return _render_image_zoom_video_ffmpeg(
+            image_path, clip_duration, **camera_options
+        )
+    except Exception as e:
+        if clip_index is not None:
+            # Preserve the paid PNG for retry; do not substitute a different step or move.
+            raise
+        logger.warning(
+            "ffmpeg zoompan render failed, falling back to moviepy: "
+            f"image={image_path}, error={type(e).__name__}, detail={e}"
+        )
+        return _render_image_zoom_video_moviepy(image_path, clip_duration, motion)
+
+
 def preprocess_video(
-    materials: List[MaterialInfo], clip_duration=4, image_motion: ImageMotion = ImageMotion.zoom
+    materials: List[MaterialInfo],
+    clip_duration=4,
+    image_motion: ImageMotion = ImageMotion.zoom,
 ):
     # WebUI 在某些二次生成场景下可能传入空素材列表，这里直接返回空结果，避免抛出 NoneType 异常。
     if not materials:

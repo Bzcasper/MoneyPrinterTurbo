@@ -1,7 +1,8 @@
 import base64
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextvars import copy_context
 from functools import partial
+import hashlib
 import io
 import math
 import operator
@@ -14,7 +15,7 @@ import uuid
 import warnings
 from pathlib import Path
 from typing import Any, Callable, List
-from urllib.parse import quote_plus, urlencode, urlsplit, urlunsplit
+from urllib.parse import quote, quote_plus, urlencode, urlsplit, urlunsplit
 
 import requests
 from filelock import FileLock
@@ -60,7 +61,9 @@ _AIGEI_DOWNLOAD_LOCK_COUNT = 32
 
 def _get_material_concurrency() -> int:
     try:
-        concurrency = int(config.app.get("material_concurrency", _DEFAULT_MATERIAL_CONCURRENCY))
+        concurrency = int(
+            config.app.get("material_concurrency", _DEFAULT_MATERIAL_CONCURRENCY)
+        )
     except (TypeError, ValueError):
         concurrency = _DEFAULT_MATERIAL_CONCURRENCY
     return max(1, min(8, concurrency))
@@ -71,11 +74,11 @@ class _OpenAIImageDecodeError(ValueError):
 
 
 class OpenAIImagePaidResultError(RuntimeError):
-    """A paid image request cannot provide a usable local video material."""
+    """A paid generation cannot provide a usable local video material."""
 
 
 class OpenAIImageUnconfirmedError(OpenAIImagePaidResultError):
-    """A paid image request may have succeeded without returning a response."""
+    """A paid generation may have succeeded without returning a response."""
 
 
 class UseAPIImageMaterialError(OpenAIImagePaidResultError):
@@ -265,13 +268,13 @@ def _redact_secret(message: str, secret: str) -> str:
         return safe_message
 
     safe_message = safe_message.replace(secret, "***")
-    encoded_secret = quote_plus(secret)
-    if encoded_secret != secret:
-        safe_message = safe_message.replace(encoded_secret, "***")
+    for encoded_secret in (quote_plus(secret), quote(secret, safe="")):
+        if encoded_secret != secret:
+            safe_message = safe_message.replace(encoded_secret, "***")
     return safe_message
 
 
-def _redact_request_error(error: Exception, *secrets: str) -> str:
+def _redact_request_error(error: Exception | str, *secrets: str) -> str:
     """
     保留网络异常的可排查信息，同时移除 API Key 和代理凭据。
 
@@ -437,7 +440,8 @@ def search_videos_pexels(
 
     try:
         r = trace_http_call(
-            "GET", requests.get,
+            "GET",
+            requests.get,
             query_url,
             headers=headers,
             proxies=config.proxy,
@@ -479,13 +483,18 @@ def search_videos_pexels(
                 if not isinstance(video_url, str) or not video_url:
                     continue
                 if (
-                    (aspect == VideoAspect.square or _matches_video_aspect(w, h, aspect))
+                    (
+                        aspect == VideoAspect.square
+                        or _matches_video_aspect(w, h, aspect)
+                    )
                     and w >= video_width
                     and h >= video_height
                 ):
                     renditions.append((w * h, video, w, h, video_url))
             if renditions:
-                _, video, w, h, video_url = min(renditions, key=lambda candidate: candidate[0])
+                _, video, w, h, video_url = min(
+                    renditions, key=lambda candidate: candidate[0]
+                )
                 item = MaterialInfo()
                 item.provider = "pexels"
                 item.url = video_url
@@ -493,9 +502,7 @@ def search_videos_pexels(
                 item.source_info = {
                     "provider": "pexels",
                     "search_term": search_term,
-                    "asset_id": (
-                        str(v.get("id")) if v.get("id") is not None else None
-                    ),
+                    "asset_id": (str(v.get("id")) if v.get("id") is not None else None),
                     "source_page": _safe_public_url(v.get("url")),
                     "creator": _creator_info(v.get("user")),
                     "rendition": {
@@ -553,8 +560,12 @@ def search_videos_pixabay(
 
     try:
         r = trace_http_call(
-            "GET", requests.get,
-            query_url, proxies=config.proxy, verify=_get_tls_verify(), timeout=(30, 60)
+            "GET",
+            requests.get,
+            query_url,
+            proxies=config.proxy,
+            verify=_get_tls_verify(),
+            timeout=(30, 60),
         )
         status_code = int(getattr(r, "status_code", 200))
         headers = getattr(r, "headers", {}) or {}
@@ -594,9 +605,7 @@ def search_videos_pixabay(
             return []
 
         video_items = []
-        if not isinstance(response, dict) or not isinstance(
-            response.get("hits"), list
-        ):
+        if not isinstance(response, dict) or not isinstance(response.get("hits"), list):
             logger.error("pixabay video search returned an unsupported response")
             return video_items
         videos = response["hits"]
@@ -718,7 +727,8 @@ def search_videos_coverr(
 
     try:
         r = trace_http_call(
-            "GET", requests.get,
+            "GET",
+            requests.get,
             query_url,
             headers=headers,
             proxies=config.proxy,
@@ -944,7 +954,8 @@ def generate_videos_wavespeed(
     generation_progress.submitting("wavespeed")
     try:
         submit_response = trace_http_call(
-            "POST", requests.post,
+            "POST",
+            requests.post,
             f"{WAVESPEED_API_BASE_URL}/{model_id}",
             json=payload,
             headers=headers,
@@ -1078,7 +1089,8 @@ def _wait_for_wavespeed_prediction(
     while True:
         try:
             response = trace_http_call(
-                "GET", requests.get,
+                "GET",
+                requests.get,
                 f"{WAVESPEED_API_BASE_URL}/predictions/{prediction_id}/result",
                 headers=headers,
                 proxies=config.proxy,
@@ -1180,7 +1192,9 @@ def _save_generated_video_with_retry(
             # request_headers is only set for links that need credentials,
             # such as a Google Vids file served through useapi.net.
             extra = {"request_headers": request_headers} if request_headers else {}
-            saved_video_path = save_video(video_url=video_url, save_dir=save_dir, **extra)
+            saved_video_path = save_video(
+                video_url=video_url, save_dir=save_dir, **extra
+            )
             if saved_video_path:
                 return saved_video_path
             failure_detail = "empty result"
@@ -1428,7 +1442,9 @@ def save_video(
                         now = time.monotonic()
                         if now - last_report_at >= _DOWNLOAD_HEARTBEAT_SECONDS:
                             last_report_at = now
-                            generation_progress.downloading(downloaded_bytes, declared_size)
+                            generation_progress.downloading(
+                                downloaded_bytes, declared_size
+                            )
                             # 只记录缓存文件名：下载地址可能带签名或密钥。
                             logger.info(
                                 f"downloading video {video_id}.mp4: "
@@ -1573,22 +1589,21 @@ def _response_json_safely(response: Any) -> Any:
         return None
 
 
-def _openai_image_response_message(body: Any) -> str:
-    """
-    从 OpenAI 兼容响应中提取可读错误描述。
-
-    标准格式是 ``{"error": {"message": ...}}``，中转服务常退化为
-    ``{"message": ...}`` 或直接给一个字符串。都取不到时返回空串，由调用方
-    决定是否回退到响应正文。
-    """
+def _openai_image_response_message(body: Any, *secrets: str) -> str:
+    """Extract an error message, redacting credentials before truncation."""
     if not isinstance(body, dict):
-        return str(body or "")[:300]
-    error = body.get("error")
-    if isinstance(error, dict):
-        return str(error.get("message") or "")[:300]
-    if error is not None:
-        return str(error)[:300]
-    return str(body.get("message") or "")[:300]
+        message = str(body or "")
+    else:
+        error = body.get("error")
+        if isinstance(error, dict):
+            message = str(error.get("message") or "")
+        elif error is not None:
+            message = str(error)
+        else:
+            message = str(body.get("message") or "")
+    for secret in secrets:
+        message = _redact_secret(message, secret)
+    return message[:300]
 
 
 def _openai_image_http_failure(response: Any, status: int, api_key: str) -> str:
@@ -1614,7 +1629,8 @@ def _openai_image_download_bytes(
         response = None
         try:
             response = trace_http_call(
-                "GET", requests.get,
+                "GET",
+                requests.get,
                 image_url,
                 headers={
                     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -1692,9 +1708,8 @@ def _parse_openai_image_response(
 
     b64_payload = entry.get("b64_json")
     if b64_payload:
-        if (
-            not isinstance(b64_payload, str)
-            or len(b64_payload) > 4 * ((OPENAI_IMAGE_MAX_BYTES + 2) // 3)
+        if not isinstance(b64_payload, str) or len(b64_payload) > 4 * (
+            (OPENAI_IMAGE_MAX_BYTES + 2) // 3
         ):
             return None, "generated image exceeds the 25 MB response limit"
         try:
@@ -1745,7 +1760,8 @@ def _request_openai_image(endpoint: str, payload: dict) -> tuple[bytes | None, s
         retryable = False
         try:
             response = trace_http_call(
-                "POST", requests.post,
+                "POST",
+                requests.post,
                 endpoint,
                 json=payload,
                 headers=headers,
@@ -1812,6 +1828,7 @@ def _request_openai_image(endpoint: str, payload: dict) -> tuple[bytes | None, s
 def _save_openai_image_file(
     image_bytes: bytes,
     save_dir: str,
+    filename_prefix: str = "openai-image",
 ) -> tuple[str, int, int]:
     """
     把生成结果规范成 PNG 落盘，返回 (路径, 宽, 高)。
@@ -1825,7 +1842,9 @@ def _save_openai_image_file(
     elif not os.path.isdir(save_dir):
         os.makedirs(save_dir, exist_ok=True)
 
-    image_path = os.path.join(save_dir, f"openai-image-{uuid.uuid4().hex[:12]}.png")
+    image_path = os.path.join(
+        save_dir, f"{filename_prefix}-{uuid.uuid4().hex[:12]}.png"
+    )
     if len(image_bytes) > OPENAI_IMAGE_MAX_BYTES:
         raise _OpenAIImageDecodeError("generated image exceeds the 25 MB limit")
 
@@ -2012,7 +2031,11 @@ def generate_images_useapi(
 
 
 def _render_openai_image_video(
-    image_path: str, clip_duration: int, image_motion: ImageMotion = ImageMotion.zoom
+    image_path: str,
+    clip_duration: float,
+    image_motion: ImageMotion = ImageMotion.zoom,
+    *,
+    clip_index: int | None = None,
 ) -> str:
     """
     把生成的图片渲染成 mp4 片段，复用 local 素材的"图片 → 动态片段"管线。
@@ -2020,8 +2043,9 @@ def _render_openai_image_video(
     渲染失败返回空字符串，由调用方停止后续付费请求。
     """
     try:
+        camera_options = {"clip_index": clip_index} if clip_index is not None else {}
         return video.render_image_zoom_video(
-            image_path, clip_duration, image_motion=image_motion
+            image_path, clip_duration, image_motion=image_motion, **camera_options
         )
     except Exception as e:
         logger.error(
@@ -2138,6 +2162,823 @@ def _download_videos_openai_image_on_demand(
             total_duration += min(max_clip_duration, item.duration)
             # 与 WaveSpeed 相同用 >= 判断：恰好凑够时再生成一张就多付一次费。
             # 内外两处判断必须保持同一语义。
+            if total_duration >= required_duration:
+                break
+        if total_duration >= required_duration:
+            logger.info(
+                "generated image materials cover the required duration, stop "
+                f"generating more images: generated={total_duration:.1f}s, "
+                f"required={required_duration:.1f}s"
+            )
+            break
+
+    logger.success(f"generated and rendered {len(video_paths)} image materials")
+    _persist_material_sources(task_id, material_sources)
+    return video_paths
+
+
+# Adobe Firefly 文生图（经自托管 n8n 私有 Web 链路）：POST webhook，由
+# nuc 端 "Firefly Private Web Generation API" 工作流完成鉴权、fair-use
+# 预检与异步轮询，返回 presigned image_url。图片同样渲染成 local 同款
+# "缓慢放大"mp4 片段，对下游完全透明。Firefly 侧为 unlimited fair use
+# （0 积分），但单张生成耗时数分钟，仍按需逐段生成、凑够即停。
+FIREFLY_REQUEST_TIMEOUT = (30, 600)
+FIREFLY_VIDEO_MODEL = "firefly-video"
+FIREFLY_VIDEO_DURATION = 5
+FIREFLY_VIDEO_MAX_BYTES = 100 * 1024 * 1024
+# 两档成片规格（与 VideoAspect.to_resolution 完全一致，保持"图 → 片段 →
+# 成片"全链路同分辨率，避免渲染阶段再放大/裁剪浪费算力丢画质）：
+# 竖屏 Shorts（YouTube Shorts / TikTok）1080x1920，横屏 YouTube 1920x1080，
+# 方形 1080x1080。
+FIREFLY_DEFAULT_SIZES = {
+    VideoAspect.portrait: (1080, 1920),
+    VideoAspect.landscape: (1920, 1080),
+    VideoAspect.square: (1080, 1080),
+}
+FIREFLY_MAX_ATTEMPTS = 2
+FIREFLY_RETRY_BACKOFF_SECONDS = 10
+
+# n8n 链路把模型名映射到 Adobe 侧的模型 ID，并返回实际使用的 model_key。
+# firefly-image-5 走 Adobe 第一方 endpoint（ landscape 可用；portrait 被
+# 工作流写死的 768x1344 挡掉，见下）；其余模型走 firefly-3p 第三方 endpoint，
+# 预检 0 积分但该 endpoint 目前持续过载。WebUI 只提供入口，不保证实时可用，
+# 失败时日志会写明 model_key / credit_cost / blocked 原因。
+FIREFLY_IMAGE_MODEL_DEFAULT = "firefly-image-5"
+FIREFLY_IMAGE_MODELS = {
+    "firefly-image-5": "Firefly Image 5",
+    "gpt-image-1": "GPT Image 1",
+    "gpt-image-1.5": "GPT Image 1.5",
+    "nano-banana-pro": "Nano Banana Pro",
+    "flux-2-pro": "FLUX 2 Pro",
+    "ideogram-3": "Ideogram 3",
+}
+
+
+def is_firefly_enabled(app_config: dict | None = None) -> bool:
+    """
+    判断 Firefly 文生图素材源是否已完成最小配置。
+
+    只需要 webhook 地址：鉴权由 n8n 工作流侧持有（user IMS 会话经
+    token-vault 定时刷新），MPT 侧不保存任何 Adobe 凭据。供任务预检和
+    WebUI 在消耗 LLM、TTS 额度前拦截缺失配置的任务。
+    """
+    app_config = config.app if app_config is None else app_config
+    return bool(str(app_config.get("firefly_webhook_url", "") or "").strip())
+
+
+def _firefly_webhook_url() -> str:
+    """
+    读取 Firefly 生成 webhook 地址，缺失时抛出带配置指引的错误。
+    """
+    webhook_url = str(config.app.get("firefly_webhook_url", "") or "").strip()
+    if not webhook_url:
+        raise ValueError(
+            "\n\n##### firefly_webhook_url is not set #####\n\n"
+            f"Please set it in the config.toml file: {config.config_file}\n"
+        )
+    return webhook_url.rstrip("/")
+
+
+def _firefly_prompt(search_term: str) -> str:
+    """
+    解析 Firefly 提示词模板。默认与 openai_image 保持同一画风，
+    可用 {term} 占位符自定义。
+    """
+    template = str(config.app.get("firefly_prompt_template", "") or "").strip()
+    if not template:
+        template = "cinematic photo of {term}, photorealistic, high detail"
+    if "{term}" in template:
+        return template.replace("{term}", search_term)
+    return f"{template} {search_term}".strip()
+
+
+def _firefly_image_model() -> str:
+    """
+    读取 Firefly 文生图模型名。留空或未配置时用 Adobe 自家的 Image 5。
+    """
+    model = str(config.app.get("firefly_image_model", "") or "").strip()
+    return model or FIREFLY_IMAGE_MODEL_DEFAULT
+
+
+def _firefly_image_size(
+    video_aspect: VideoAspect,
+) -> tuple[int, int]:
+    """
+    按视频画幅取 Firefly 请求宽高，直接使用成片规格（Shorts 1080x1920、
+    横屏 1920x1080），只保证方向正确（竖屏/横屏/方形）。
+    """
+    return FIREFLY_DEFAULT_SIZES.get(
+        VideoAspect(video_aspect), FIREFLY_DEFAULT_SIZES[VideoAspect.square]
+    )
+
+
+def _firefly_log_response(body: dict) -> str:
+    """
+    把 n8n 链路返回的计费/风控字段拼成一行可读日志，便于排查"为什么被拦"。
+    只记录模型、积分和结论，不记录 prompt 与任何凭据。
+    """
+    if not isinstance(body, dict):
+        return ""
+    parts = []
+    for key in ("model_key", "provider", "credit_cost", "usage_mode", "reason_code"):
+        value = body.get(key)
+        if value not in (None, ""):
+            parts.append(f"{key}={value}")
+    if body.get("fair_use") is not None:
+        parts.append(f"fair_use={body.get('fair_use')}")
+    if body.get("blocked"):
+        parts.append(f"blocked={body.get('blocked')}")
+    return ", ".join(parts)
+
+
+def _request_firefly_image(
+    prompt: str, width: int, height: int, *, model: str = ""
+) -> tuple[bytes | None, str]:
+    """
+    经 n8n webhook 提交 Firefly 文生图并下载图片字节。
+
+    unlimited fair use 下重复提交不产生费用，允许一次重试；其它语义与
+    OpenAI 兼容通道一致：明确拒绝快速失败，图片下载失败视为"已生成但
+    拿不到产物"，抛错终止任务避免后续关键词继续等待数分钟。
+    """
+    webhook_url = _firefly_webhook_url()
+    model = model or _firefly_image_model()
+    token = str(config.app.get("firefly_webhook_token", "") or "").strip()
+    request_options = {}
+    if token:
+        request_options["headers"] = {"Authorization": f"Bearer {token}"}
+    failure_detail = "no request attempt was made"
+    for attempt in range(1, FIREFLY_MAX_ATTEMPTS + 1):
+        started = time.monotonic()
+        try:
+            response = requests.post(
+                webhook_url,
+                json={
+                    "prompt": prompt,
+                    "media_type": "image",
+                    "model": model,
+                    "width": width,
+                    "height": height,
+                },
+                proxies=config.proxy,
+                verify=_get_tls_verify(),
+                timeout=FIREFLY_REQUEST_TIMEOUT,
+                **request_options,
+            )
+        except Exception as e:
+            failure_detail = (
+                "firefly webhook request failed: "
+                f"error={type(e).__name__}, "
+                f"detail={_redact_request_error(e, webhook_url, token)}"
+            )
+        else:
+            status = int(getattr(response, "status_code", 200) or 200)
+            body = _response_json_safely(response)
+            elapsed = round(time.monotonic() - started, 1)
+            logger.info(
+                _redact_request_error(
+                    "firefly webhook responded: "
+                    f"http={status}, elapsed_s={elapsed}, model={model}, "
+                    f"{_firefly_log_response(body) or 'no metadata'}",
+                    webhook_url,
+                    token,
+                )
+            )
+            if status >= 400 or not isinstance(body, dict):
+                failure_detail = (
+                    f"firefly webhook HTTP {status}: "
+                    f"{_openai_image_response_message(body, webhook_url, token)}"
+                )
+            elif body.get("success") is True and isinstance(body.get("image_url"), str):
+                image_url = body["image_url"]
+                if image_url.startswith(("http://", "https://")):
+                    # presigned 地址无需鉴权；api_key 参数只用于错误脱敏。
+                    image_bytes, download_detail = _openai_image_download_bytes(
+                        image_url, token
+                    )
+                    if image_bytes is None:
+                        return None, download_detail
+                    logger.info(
+                        _redact_request_error(
+                            "firefly image ready: "
+                            f"model={model}, bytes={len(image_bytes)}, "
+                            f"elapsed_s={elapsed}",
+                            token,
+                        )
+                    )
+                    return image_bytes, ""
+                failure_detail = "firefly response image_url is not an http URL"
+            else:
+                failure_detail = (
+                    "firefly generation reported failure: "
+                    f"{_openai_image_response_message(body, webhook_url, token)}"
+                )
+        if attempt < FIREFLY_MAX_ATTEMPTS:
+            logger.warning(
+                "firefly image request failed, retrying: "
+                f"attempt={attempt}/{FIREFLY_MAX_ATTEMPTS}, "
+                f"detail={failure_detail}"
+            )
+            time.sleep(FIREFLY_RETRY_BACKOFF_SECONDS)
+            continue
+        return None, failure_detail
+
+    return None, failure_detail
+
+
+def _firefly_retry_image(image_path: str) -> tuple[str, int, int] | None:
+    """A cache entry is usable only when its PNG still exists and decodes."""
+    try:
+        if os.path.getsize(image_path) > OPENAI_IMAGE_MAX_BYTES:
+            return None
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(image_path) as image:
+                if (
+                    image.format != "PNG"
+                    or image.width * image.height > OPENAI_IMAGE_MAX_PIXELS
+                ):
+                    return None
+                image.load()
+                return image_path, image.width, image.height
+    except (
+        Image.DecompressionBombWarning,
+        Image.DecompressionBombError,
+        UnidentifiedImageError,
+        OSError,
+        SyntaxError,
+        ValueError,
+    ):
+        return None
+
+
+def generate_images_firefly(
+    search_term: str,
+    minimum_duration: int,
+    video_aspect: VideoAspect = VideoAspect.portrait,
+    save_dir: str = "",
+    *,
+    scene_prompt: bool = False,
+    task_id: str = "",
+    retry_images: dict[str, str] | None = None,
+) -> List[MaterialInfo]:
+    """
+    用 Firefly 为一个脚本关键词生成一张图片并保存到本地。
+
+    与 generate_images_openai 保持同一签名和空列表失败约定。图片没有
+    原生时长，``duration`` 记录目标片段时长（秒），供按需下载流程核算
+    是否已经凑够配音时长。
+    """
+    aspect = VideoAspect(video_aspect)
+    clip_duration = max(int(minimum_duration), 1)
+    width, height = _firefly_image_size(aspect)
+    prompt = search_term if scene_prompt else _firefly_prompt(search_term)
+    model = _firefly_image_model()
+    cache_key = hashlib.sha256(
+        f"{prompt}|{model}|{width}x{height}".encode("utf-8")
+    ).hexdigest()
+    if task_id and retry_images is None:
+        retry_images = task_artifacts.read_firefly_image_manifest(task_id)
+    cached_path = (retry_images or {}).get(cache_key, "")
+    cached_image = _firefly_retry_image(cached_path) if cached_path else None
+    if cached_image is not None:
+        image_path, img_width, img_height = cached_image
+        logger.info("reusing a valid Firefly PNG from this task's previous attempt")
+    else:
+        logger.info(
+            "generating image via firefly webhook: "
+            f"term={search_term!r}, size={width}x{height}, "
+            f"model={model}"
+        )
+        request_options = {"model": model} if task_id else {}
+        image_bytes, failure_detail = _request_firefly_image(
+            prompt, width, height, **request_options
+        )
+        if image_bytes is None:
+            logger.error(
+                f"firefly image generation failed: term={search_term!r}, "
+                f"detail={failure_detail}"
+            )
+            return []
+
+        try:
+            image_path, img_width, img_height = _save_openai_image_file(
+                image_bytes, save_dir, filename_prefix="firefly-image"
+            )
+        except _OpenAIImageDecodeError as e:
+            # webhook 返回 200 但 body 不是图片时跳过当前关键词，而不是
+            # 中断整个任务（与 openai_image 同一约定）。
+            logger.error(
+                "firefly image response is not a decodable image, skipping term: "
+                f"term={search_term!r}, error={type(e).__name__}, detail={e}"
+            )
+            return []
+        if task_id:
+            try:
+                task_artifacts.record_firefly_image(task_id, cache_key, image_path)
+            except Exception as exc:
+                # The PNG is already generated. Stop instead of buying later scenes.
+                raise OpenAIImagePaidResultError(
+                    "generated Firefly image was saved but its retry manifest could not be persisted"
+                ) from exc
+
+    item = MaterialInfo()
+    item.provider = "firefly"
+    item.url = image_path
+    item.duration = clip_duration
+    item.source_info = {
+        "provider": "firefly",
+        "search_term": search_term,
+        "rendition": {
+            "id": None,
+            "width": img_width,
+            "height": img_height,
+        },
+    }
+    return [item]
+
+
+def _validate_firefly_video_file(video_path: str) -> float:
+    if not 0 < os.path.getsize(video_path) <= FIREFLY_VIDEO_MAX_BYTES:
+        raise ValueError("Firefly video is empty or too large")
+    material_upload._validate_video(video_path)
+    duration = _get_downloaded_video_duration(video_path)
+    if duration < 1 / 30:
+        raise ValueError("Firefly video has no usable frame")
+    return duration
+
+
+def _request_firefly_video(
+    prompt: str, width: int, height: int, video_path: str
+) -> float:
+    """Use only the existing public webhook contract; never repeat a video POST."""
+    token = str(config.app.get("firefly_webhook_token", "") or "").strip()
+    request_options = {"headers": {"Authorization": f"Bearer {token}"}} if token else {}
+    started = time.monotonic()
+    try:
+        response = requests.post(
+            _firefly_webhook_url(),
+            json={
+                "prompt": prompt,
+                "media_type": "video",
+                "model": FIREFLY_VIDEO_MODEL,
+                "width": width,
+                "height": height,
+                "duration": FIREFLY_VIDEO_DURATION,
+            },
+            proxies=config.proxy,
+            verify=_get_tls_verify(),
+            timeout=FIREFLY_REQUEST_TIMEOUT,
+            **request_options,
+        )
+        status = int(getattr(response, "status_code", 200) or 200)
+        body = _response_json_safely(response)
+    except Exception:
+        raise OpenAIImageUnconfirmedError(
+            "Firefly hero request was not confirmed; this task will not submit it again"
+        ) from None
+    logger.info(
+        f"firefly hero webhook responded: http={status}, elapsed_s={time.monotonic() - started:.1f}"
+    )
+    video_url = (
+        body.get("video_url")
+        if isinstance(body, dict) and body.get("success") is True
+        else None
+    )
+    try:
+        parsed = urlsplit(video_url) if isinstance(video_url, str) else None
+        valid_url = (
+            parsed
+            and parsed.scheme in {"http", "https"}
+            and parsed.netloc
+            and not parsed.username
+        )
+    except ValueError:
+        valid_url = False
+    if status >= 400 or not valid_url:
+        raise OpenAIImageUnconfirmedError(
+            f"Firefly hero response did not confirm a video (HTTP {status}); this task will not submit it again"
+        ) from None
+
+    download = None
+    temporary_path = None
+    validated = False
+    try:
+        download = requests.get(
+            video_url,
+            stream=True,
+            proxies=config.proxy,
+            verify=_get_tls_verify(),
+            timeout=(30, 120),
+        )
+        if int(getattr(download, "status_code", 200) or 200) >= 400:
+            raise ValueError("Firefly video download failed")
+        declared_size = str(
+            (getattr(download, "headers", {}) or {}).get("Content-Length", "")
+        )
+        if declared_size.isdigit() and int(declared_size) > FIREFLY_VIDEO_MAX_BYTES:
+            raise ValueError("Firefly video download exceeds the size limit")
+        with tempfile.NamedTemporaryFile(
+            dir=Path(video_path).parent,
+            prefix=f".{Path(video_path).stem}.",
+            suffix=".mp4",
+            delete=False,
+        ) as video_file:
+            temporary_path = video_file.name
+            size = 0
+            for chunk in download.iter_content(chunk_size=64 * 1024):
+                if not chunk:
+                    continue
+                size += len(chunk)
+                if size > FIREFLY_VIDEO_MAX_BYTES:
+                    raise ValueError("Firefly video download exceeds the size limit")
+                video_file.write(chunk)
+        duration = _validate_firefly_video_file(temporary_path)
+        validated = True
+        os.replace(temporary_path, video_path)
+        temporary_path = None
+        return duration
+    except Exception:
+        raise OpenAIImagePaidResultError(
+            "generated Firefly hero video could not be saved or validated; automatic resubmission is disabled"
+        ) from None
+    finally:
+        if download is not None:
+            try:
+                download.close()
+            except Exception:
+                pass
+        if temporary_path is not None:
+            if validated:
+                logger.warning(
+                    f"saved Firefly hero recovery file: {Path(temporary_path).name}"
+                )
+            else:
+                try:
+                    Path(temporary_path).unlink(missing_ok=True)
+                except OSError as exc:
+                    logger.warning(
+                        f"failed to remove invalid Firefly video: error={type(exc).__name__}"
+                    )
+
+
+def _generate_firefly_hero(
+    task_id: str,
+    search_term: str,
+    video_aspect: VideoAspect,
+    *,
+    scene_prompt: bool = False,
+) -> MaterialInfo:
+    """Keep a decoded native video and its request marker within this task only."""
+    width, height = _firefly_image_size(video_aspect)
+    prompt = search_term if scene_prompt else _firefly_prompt(search_term)
+    cache_key = hashlib.sha256(
+        f"{prompt}|{FIREFLY_VIDEO_MODEL}|{width}x{height}|video|{FIREFLY_VIDEO_DURATION}".encode(
+            "utf-8"
+        )
+    ).hexdigest()
+    task_root = Path(utils.task_dir(task_id)).resolve()
+    video_path = str(task_root / f"firefly-hero-{cache_key}.mp4")
+    try:
+        video_path, fresh_request = task_artifacts.reserve_firefly_video(
+            task_id, cache_key, video_path
+        )
+    except Exception:
+        raise OpenAIImagePaidResultError(
+            "Firefly hero retry manifest could not be safely reserved; no new video request was sent"
+        ) from None
+    if Path(video_path).resolve().parent != task_root:
+        raise OpenAIImagePaidResultError(
+            "Firefly hero cache does not belong to this task"
+        )
+    if os.path.exists(video_path):
+        try:
+            duration = _validate_firefly_video_file(video_path)
+        except Exception:
+            raise OpenAIImagePaidResultError(
+                "saved Firefly hero video is unusable; this task will not generate another one"
+            ) from None
+        logger.info(
+            "reusing a valid native Firefly video from this task's previous attempt"
+        )
+    elif not fresh_request:
+        raise OpenAIImageUnconfirmedError(
+            "this task already requested a Firefly hero but no usable video remains; automatic resubmission is disabled"
+        )
+    else:
+        duration = _request_firefly_video(prompt, width, height, video_path)
+    item = MaterialInfo()
+    item.provider, item.url, item.duration = "firefly", video_path, duration
+    item.source_info = {
+        "provider": "firefly",
+        "search_term": search_term,
+        "rendition": {"id": FIREFLY_VIDEO_MODEL, "width": width, "height": height},
+    }
+    return item
+
+
+def _fill_firefly_hero(
+    hero: MaterialInfo,
+    filler_path: str,
+    hold: float,
+    hero_hold: float,
+    aspect: VideoAspect,
+) -> str:
+    """Join the native opening and zoom filler without touching either saved source."""
+    output_path = str(
+        Path(hero.url).parent / f"firefly-hero-filled-{uuid.uuid4().hex}.mp4"
+    )
+    try:
+        result = video.combine_videos(
+            combined_video_path=output_path,
+            video_paths=[hero.url, filler_path],
+            audio_file="",
+            video_aspect=aspect,
+            video_concat_mode=VideoConcatMode.sequential,
+            max_clip_duration=math.ceil(hold),
+            target_duration=hold,
+            cut_times=[0, hero_hold, hold],
+            strict_cut_order=True,
+        )
+        if not result:
+            raise ValueError("native video and zoom filler could not be joined")
+        return result
+    except Exception:
+        Path(output_path).unlink(missing_ok=True)
+        raise OpenAIImagePaidResultError(
+            "Firefly hero and zoom filler could not be joined; saved sources can be reused on task retry"
+        ) from None
+
+
+def _get_firefly_concurrency() -> int:
+    try:
+        concurrency = int(config.app.get("firefly_concurrency", 1))
+    except (TypeError, ValueError, OverflowError):
+        concurrency = 1
+    return max(1, min(4, concurrency))
+
+
+def _download_videos_firefly_parallel(
+    *,
+    task_id: str,
+    search_terms: list[str],
+    video_aspect: VideoAspect,
+    required_duration: float,
+    max_clip_duration: int,
+    material_directory: str,
+    scene_prompts: bool = False,
+    retry_images: dict[str, str] | None = None,
+    clip_durations: list[float] | None = None,
+    hero: MaterialInfo | None = None,
+) -> list[str]:
+    """Generate only the needed scenes in waves, retaining script order."""
+    scene_options = {"scene_prompt": True} if scene_prompts else {}
+    if retry_images is None:
+        retry_images = task_artifacts.read_firefly_image_manifest(task_id)
+    max_clip_duration = max(int(max_clip_duration), 1)
+    stop = threading.Event()
+    results_lock = threading.Lock()
+    results: dict[int, list[tuple[str, float, dict | None]]] = {}
+    hero_sources = [_material_source_record(hero, hero.url)] if hero is not None else []
+    if hero_sources:
+        _persist_material_sources(task_id, hero_sources)
+
+    def ordered_results():
+        with results_lock:
+            clips = [clip for index in sorted(results) for clip in results[index]]
+        return (
+            [clip[0] for clip in clips],
+            hero_sources + [clip[2] for clip in clips if clip[2] is not None],
+            sum(clip[1] for clip in clips),
+        )
+
+    def generate_one(index, search_term):
+        # A failed worker sets the event before the pool can start queued work.
+        if stop.is_set():
+            return
+        try:
+            hold = (
+                clip_durations[index]
+                if clip_durations is not None
+                else max_clip_duration
+            )
+            first_hero = hero is not None and index == 0
+            hero_hold = 0.0
+            if first_hero:
+                if clip_durations is None:
+                    hold = min(hold, required_duration)
+                hero_hold = min(hold, math.floor(hero.duration * 30) / 30)
+                if hero_hold >= hold:
+                    with results_lock:
+                        results[index] = [(hero.url, hold, None)]
+                    return
+            image_hold = hold - hero_hold
+            items = generate_images_firefly(
+                search_term=search_term,
+                minimum_duration=math.ceil(image_hold)
+                if clip_durations is not None or first_hero
+                else max_clip_duration,
+                video_aspect=video_aspect,
+                save_dir=material_directory,
+                task_id=task_id,
+                retry_images=retry_images,
+                **scene_options,
+            )
+            if (clip_durations is not None or first_hero) and len(items) != 1:
+                raise OpenAIImagePaidResultError(
+                    "a DIY paragraph image is missing; saved images can be reused on task retry"
+                    if clip_durations is not None
+                    else "a hero filler image is missing; saved images can be reused on task retry"
+                )
+            for item in items:
+                camera_options = (
+                    {"clip_index": index}
+                    if clip_durations is not None or first_hero
+                    else {}
+                )
+                video_file = _render_openai_image_video(
+                    item.url, image_hold, **camera_options
+                )
+                if not video_file:
+                    raise OpenAIImagePaidResultError(
+                        "generated image could not be rendered locally"
+                    )
+                if first_hero:
+                    video_file = _fill_firefly_hero(
+                        hero, video_file, hold, hero_hold, video_aspect
+                    )
+                if clip_durations is not None or first_hero:
+                    item.duration = hold
+                record = None
+                try:
+                    record = _material_source_record(item, video_file)
+                except Exception as source_error:
+                    logger.warning(
+                        "failed to prepare generated material source record: "
+                        f"provider=firefly, error={type(source_error).__name__}"
+                    )
+                with results_lock:
+                    results.setdefault(index, []).append(
+                        (video_file, min(hold, item.duration), record)
+                    )
+        except Exception:
+            stop.set()
+            raise
+
+    executor = ThreadPoolExecutor(
+        max_workers=_get_firefly_concurrency(), thread_name_prefix="firefly-generation"
+    )
+    futures = []
+    next_index = 0
+    total_duration = 0.0
+    try:
+        while next_index < len(search_terms) and (
+            clip_durations is not None or total_duration < required_duration
+        ):
+            needed = (
+                len(search_terms)
+                if clip_durations is not None
+                else math.ceil((required_duration - total_duration) / max_clip_duration)
+            )
+            end_index = min(next_index + needed, len(search_terms))
+            futures = [
+                executor.submit(
+                    logging_utils.bind_log_scope(generate_one),
+                    index,
+                    search_terms[index],
+                )
+                for index in range(next_index, end_index)
+            ]
+            for future in as_completed(futures):
+                future.result()
+            next_index = end_index
+            _, _, total_duration = ordered_results()
+    except BaseException:
+        stop.set()
+        for future in futures:
+            future.cancel()
+        # Running HTTP requests cannot be cancelled; never wait for them or buy
+        # another wave after losing an already generated/paid result.
+        executor.shutdown(wait=False, cancel_futures=True)
+        _, material_sources, _ = ordered_results()
+        _persist_material_sources(task_id, material_sources)
+        raise
+    else:
+        executor.shutdown(wait=True)
+
+    video_paths, material_sources, _ = ordered_results()
+    _persist_material_sources(task_id, material_sources)
+    logger.success(f"generated and rendered {len(video_paths)} image materials")
+    return video_paths
+
+
+def _download_videos_firefly_on_demand(
+    *,
+    task_id: str,
+    search_terms: List[str],
+    video_aspect: VideoAspect,
+    audio_duration: float,
+    max_clip_duration: int,
+    material_directory: str,
+    scene_prompts: bool = False,
+    clip_durations: list[float] | None = None,
+    hero_shot: bool = False,
+) -> List[str]:
+    """
+    按脚本片段顺序逐张生成 Firefly 文生图素材，凑够所需总时长立即停止。
+
+    单张生成耗时数分钟（n8n 工作流内异步轮询），默认逐段生成、覆盖配音
+    时长后立即停止；也不参与 24 小时搜索缓存——产物 URL 是会过期的签名
+    地址，且复用缓存会让不同任务反复得到同一张图。
+    """
+    scene_options = {"scene_prompt": True} if scene_prompts else {}
+    if not material_directory:
+        material_directory = utils.task_dir(task_id)
+
+    video_paths: List[str] = []
+    material_sources: list[dict[str, Any]] = []
+    total_duration = 0.0
+
+    try:
+        required_duration = float(audio_duration)
+    except (TypeError, ValueError):
+        required_duration = 0.0
+    if not math.isfinite(required_duration) or required_duration <= 0:
+        logger.warning(
+            "skip firefly image generation because required audio duration is "
+            f"not positive: duration={audio_duration}"
+        )
+        _persist_material_sources(task_id, material_sources)
+        return video_paths
+
+    # Snapshot at attempt start: fresh images are reused only on a task retry.
+    retry_images = task_artifacts.read_firefly_image_manifest(task_id)
+    if clip_durations is not None:
+        if len(clip_durations) != len(search_terms) or any(
+            not math.isfinite(float(hold)) or float(hold) <= 0
+            for hold in clip_durations
+        ):
+            raise ValueError("DIY requires a positive hold for each scene prompt")
+        clip_durations = [float(hold) for hold in clip_durations]
+    hero = None
+    if hero_shot and search_terms:
+        try:
+            hero = _generate_firefly_hero(
+                task_id, search_terms[0], video_aspect, **scene_options
+            )
+        except Exception:
+            _persist_material_sources(task_id, [])
+            raise
+    if _get_firefly_concurrency() > 1 or clip_durations is not None or hero is not None:
+        return _download_videos_firefly_parallel(
+            task_id=task_id,
+            search_terms=search_terms,
+            video_aspect=video_aspect,
+            required_duration=required_duration,
+            max_clip_duration=max_clip_duration,
+            material_directory=material_directory,
+            scene_prompts=scene_prompts,
+            retry_images=retry_images,
+            **(
+                {"clip_durations": clip_durations} if clip_durations is not None else {}
+            ),
+            **({"hero": hero} if hero is not None else {}),
+        )
+
+    for search_term in search_terms:
+        try:
+            items = generate_images_firefly(
+                search_term=search_term,
+                minimum_duration=max_clip_duration,
+                video_aspect=video_aspect,
+                save_dir=material_directory,
+                task_id=task_id,
+                retry_images=retry_images,
+                **scene_options,
+            )
+        except OpenAIImagePaidResultError:
+            # 复用同一"已生成但拿不到产物则终止任务"的计费安全信号：
+            # presigned 下载失败意味着远端已受理，不能继续等待后续词。
+            _persist_material_sources(task_id, material_sources)
+            raise
+        for item in items:
+            video_file = _render_openai_image_video(item.url, max_clip_duration)
+            if not video_file:
+                _persist_material_sources(task_id, material_sources)
+                raise OpenAIImagePaidResultError(
+                    "generated image could not be rendered locally"
+                )
+            logger.info(f"image material rendered: {video_file}")
+            video_paths.append(video_file)
+            try:
+                material_sources.append(_material_source_record(item, video_file))
+            except Exception as source_error:
+                logger.warning(
+                    "failed to prepare generated material source record: "
+                    f"provider=firefly, "
+                    f"error={type(source_error).__name__}, detail={source_error}"
+                )
+            total_duration += min(max_clip_duration, item.duration)
             if total_duration >= required_duration:
                 break
         if total_duration >= required_duration:
@@ -2285,13 +3126,15 @@ def _search_terms_in_parallel(
         thread_name_prefix="material-search",
     ) as executor:
         for search_term in search_terms:
-            futures[executor.submit(
-                copy_context().run,
-                logging_utils.bind_log_scope(search_videos),
-                search_term,
-                minimum_duration,
-                video_aspect,
-            )] = search_term
+            futures[
+                executor.submit(
+                    copy_context().run,
+                    logging_utils.bind_log_scope(search_videos),
+                    search_term,
+                    minimum_duration,
+                    video_aspect,
+                )
+            ] = search_term
 
         results = []
         for future in futures:
@@ -2392,7 +3235,8 @@ def _download_materials_in_parallel(
     material_directory: str,
     on_downloaded: Callable[[MaterialInfo], None] | None = None,
     save_paid_material: Callable[[MaterialInfo, str], str] | None = None,
-    on_paid_failure: Callable[[list[tuple[str, MaterialInfo, str]]], None] | None = None,
+    on_paid_failure: Callable[[list[tuple[str, MaterialInfo, str]]], None]
+    | None = None,
 ) -> list[tuple[str, MaterialInfo, str]]:
     """
     并行下载一轮素材，保留调用方传入的候选顺序。
@@ -2412,7 +3256,9 @@ def _download_materials_in_parallel(
                 saved_path = save_paid_material(item, material_directory)
                 if saved_path:
                     downloaded.append((search_term, item, saved_path))
-                    _report_material_downloaded(position, total, item, saved_path, on_downloaded)
+                    _report_material_downloaded(
+                        position, total, item, saved_path, on_downloaded
+                    )
         except aigei.AigeiError:
             if on_paid_failure is not None:
                 on_paid_failure(downloaded)
@@ -2449,12 +3295,14 @@ def _download_materials_in_parallel(
         thread_name_prefix="material-download",
     ) as executor:
         for search_term, item in materials:
-            futures[executor.submit(
-                copy_context().run,
-                logging_utils.bind_log_scope(save_video),
-                item.url,
-                material_directory,
-            )] = (search_term, item)
+            futures[
+                executor.submit(
+                    copy_context().run,
+                    logging_utils.bind_log_scope(save_video),
+                    item.url,
+                    material_directory,
+                )
+            ] = (search_term, item)
 
         downloaded = []
         for position, future in enumerate(futures, start=1):
@@ -2516,7 +3364,9 @@ def _persist_interrupted_material_batch(task_id, previous_sources, downloaded):
         try:
             sources.append(_material_source_record(item, path))
         except Exception as exc:
-            logger.warning(f"failed to record downloaded Aigei material: {type(exc).__name__}")
+            logger.warning(
+                f"failed to record downloaded Aigei material: {type(exc).__name__}"
+            )
     if sources:
         _persist_material_sources(task_id, sources)
 
@@ -2526,7 +3376,10 @@ class _SidewaysAigeiPreview(Exception):
 
 
 def _save_aigei_material(
-    item: MaterialInfo, directory: str, key: str, video_aspect: VideoAspect | None = None,
+    item: MaterialInfo,
+    directory: str,
+    key: str,
+    video_aspect: VideoAspect | None = None,
     orientation: video_orientation.SidewaysDetector | None = None,
 ) -> str:
     cache_identity = "aigei:" + utils.md5(key) + ":" + item.url
@@ -2539,7 +3392,9 @@ def _save_aigei_material(
 
     def resolve_url():
         nonlocal request_id, requested_download
-        if orientation is not None and orientation.is_sideways(aigei.preview_frames(item)):
+        if orientation is not None and orientation.is_sideways(
+            aigei.preview_frames(item)
+        ):
             raise _SidewaysAigeiPreview
         url, request_id = aigei.download_url(item.url, key)
         requested_download = True
@@ -2550,9 +3405,16 @@ def _save_aigei_material(
         with FileLock(lock_path, timeout=300):
             path = save_video(cache_identity, directory, resolve_url=resolve_url)
     except _SidewaysAigeiPreview:
-        logger.info(f"skipping sideways Aigei preview: asset_id={(item.source_info or {}).get('asset_id')}")
+        logger.info(
+            f"skipping sideways Aigei preview: asset_id={(item.source_info or {}).get('asset_id')}"
+        )
         return ""
-    except (OSError, ValueError, requests.RequestException, material_upload.MaterialServiceError):
+    except (
+        OSError,
+        ValueError,
+        requests.RequestException,
+        material_upload.MaterialServiceError,
+    ):
         raise aigei.AigeiError("file_failed", request_id) from None
     if not path:
         raise aigei.AigeiError("file_failed", request_id)
@@ -2563,7 +3425,11 @@ def _save_aigei_material(
             clip = video._open_video_clip_quietly(path)
             width, height = clip.size
             aspect_matches = _matches_video_aspect(width, height, video_aspect)
-            sideways = aspect_matches and orientation is not None and orientation.is_sideways_video(clip)
+            sideways = (
+                aspect_matches
+                and orientation is not None
+                and orientation.is_sideways_video(clip)
+            )
         except Exception:
             raise aigei.AigeiError("file_failed", request_id) from None
         finally:
@@ -2577,7 +3443,9 @@ def _save_aigei_material(
                 raise aigei.AigeiError("aspect_mismatch", request_id)
             return ""
         if sideways:
-            logger.warning(f"skipping Aigei video with sideways content: file={os.path.basename(path)}")
+            logger.warning(
+                f"skipping Aigei video with sideways content: file={os.path.basename(path)}"
+            )
             if requested_download:
                 raise aigei.AigeiError("sideways_content", request_id)
             return ""
@@ -2595,6 +3463,9 @@ def download_videos(
     clip_speed: float = 1.0,
     match_script_order: bool = False,
     progress_callback: Callable[[float], None] | None = None,
+    firefly_scene_prompts: bool = False,
+    firefly_clip_durations: list[float] | None = None,
+    firefly_hero_shot: bool = False,
     image_motion: ImageMotion = ImageMotion.zoom,
     jalapeno_video_endpoint: volcengine_seedance.SeedanceEndpoint | None = None,
     codex_image_context=None,
@@ -2625,9 +3496,16 @@ def download_videos(
         if not key:
             raise aigei.AigeiError("key_required")
         remote_search_videos = partial(aigei.search_videos, key=key)
-        orientation = video_orientation.load_detector() if video_aspect == VideoAspect.portrait else None
+        orientation = (
+            video_orientation.load_detector()
+            if video_aspect == VideoAspect.portrait
+            else None
+        )
         save_paid_material = partial(
-            _save_aigei_material, key=key, video_aspect=video_aspect, orientation=orientation,
+            _save_aigei_material,
+            key=key,
+            video_aspect=video_aspect,
+            orientation=orientation,
         )
         duration_reached = _aigei_duration_reached
 
@@ -2655,8 +3533,11 @@ def download_videos(
 
     if source == "infistar":
         return _download_videos_infistar_on_demand(
-            task_id=task_id, search_terms=search_terms, video_aspect=video_aspect,
-            audio_duration=audio_duration, max_clip_duration=max_clip_duration,
+            task_id=task_id,
+            search_terms=search_terms,
+            video_aspect=video_aspect,
+            audio_duration=audio_duration,
+            max_clip_duration=max_clip_duration,
         )
     if source == "wavespeed":
         # AI 生成按条计费，不能沿用库存源"先为全部关键词取回候选、再挑选"
@@ -2756,6 +3637,23 @@ def download_videos(
             image_motion=image_motion,
             **image_options,
         )
+    if source == "firefly":
+        # 与 openai_image 相同的按需语义：单张生成耗时数分钟，逐段生成、
+        # 凑够配音时长立即停止；产物是会过期的签名地址，不参与搜索缓存。
+        scene_options = {"scene_prompts": True} if firefly_scene_prompts else {}
+        if firefly_clip_durations is not None:
+            scene_options["clip_durations"] = firefly_clip_durations
+        if firefly_hero_shot:
+            scene_options["hero_shot"] = True
+        return _download_videos_firefly_on_demand(
+            task_id=task_id,
+            search_terms=search_terms,
+            video_aspect=video_aspect,
+            audio_duration=audio_duration,
+            max_clip_duration=max_clip_duration,
+            material_directory=material_directory,
+            **scene_options,
+        )
 
     # Normalized as combine_videos() normalizes it.
     clip_speed = utils.normalize_clip_speed(clip_speed)
@@ -2793,7 +3691,9 @@ def download_videos(
     )
     video_paths = []
     material_sources: list[dict[str, Any]] = []
-    on_paid_failure = partial(_persist_interrupted_material_batch, task_id, material_sources)
+    on_paid_failure = partial(
+        _persist_interrupted_material_batch, task_id, material_sources
+    )
 
     concat_mode_value = getattr(video_concat_mode, "value", video_concat_mode)
     if concat_mode_value == VideoConcatMode.random.value:
@@ -2830,7 +3730,7 @@ def download_videos(
             save_paid_material=save_paid_material,
             on_paid_failure=on_paid_failure,
         )
-        pending_items = pending_items[len(batch):]
+        pending_items = pending_items[len(batch) :]
         for _, item, saved_video_path in downloaded_materials:
             try:
                 if saved_video_path:
@@ -2988,7 +3888,8 @@ def _download_videos_seedance_on_demand(
     service = jalapeno_video if source == "jalapeno" else volcengine_seedance
     generation_options = (
         {"endpoint_snapshot": endpoint_snapshot}
-        if source == "jalapeno" and endpoint_snapshot is not None else {}
+        if source == "jalapeno" and endpoint_snapshot is not None
+        else {}
     )
     video_paths: List[str] = []
     material_sources: list[dict[str, Any]] = []
@@ -3087,7 +3988,8 @@ def _download_videos_seedance_on_demand(
                 item.source_info = dict(item.source_info or {})
                 item.source_info["rendition"] = {
                     **item.source_info.get("rendition", {}),
-                    "width": width, "height": height,
+                    "width": width,
+                    "height": height,
                 }
             video_paths.append(saved_video_path)
             try:
@@ -3109,9 +4011,7 @@ def _download_videos_seedance_on_demand(
             )
             break
 
-    logger.success(
-        f"generated and downloaded {len(video_paths)} {source} videos"
-    )
+    logger.success(f"generated and downloaded {len(video_paths)} {source} videos")
     _persist_material_sources(task_id, material_sources)
     return video_paths
 
@@ -3237,9 +4137,7 @@ def _download_videos_muapi_on_demand(
     try:
         required_duration = float(audio_duration)
     except (TypeError, ValueError) as exc:
-        raise muapi.MuAPIError(
-            "MuAPI audio duration must be a finite number"
-        ) from exc
+        raise muapi.MuAPIError("MuAPI audio duration must be a finite number") from exc
     if not math.isfinite(required_duration):
         raise muapi.MuAPIError("MuAPI audio duration must be a finite number")
     if required_duration <= 0:
@@ -3409,9 +4307,10 @@ def _download_videos_useapi_on_demand(
             saved_video_path = ""
             # Dreamina serves the same file from more than one CDN host; try the
             # alternates before giving up on a generation that already ran.
-            for video_url in [item.url, *(
-                fallback_urls if isinstance(fallback_urls, list) else []
-            )]:
+            for video_url in [
+                item.url,
+                *(fallback_urls if isinstance(fallback_urls, list) else []),
+            ]:
                 headers = useapi.download_headers(video_url)
                 extra = {"request_headers": headers} if headers else {}
                 saved_video_path = _save_generated_video_with_retry(
@@ -3633,7 +4532,9 @@ def _download_videos_by_script_order(
 
     video_paths = []
     material_sources: list[dict[str, Any]] = []
-    on_paid_failure = partial(_persist_interrupted_material_batch, task_id, material_sources)
+    on_paid_failure = partial(
+        _persist_interrupted_material_batch, task_id, material_sources
+    )
     total_duration = 0.0
     on_downloaded = _covered_duration_reporter(
         progress_callback, audio_duration, max_clip_duration, clip_speed
@@ -3662,9 +4563,7 @@ def _download_videos_by_script_order(
             break
 
         selected_materials = _select_materials_until_duration(
-            materials=[
-                (search_term, item) for _, search_term, item in round_materials
-            ],
+            materials=[(search_term, item) for _, search_term, item in round_materials],
             max_clip_duration=max_clip_duration,
             audio_duration=audio_duration,
             current_duration=total_duration,
@@ -3737,16 +4636,25 @@ if __name__ == "__main__":
 
 
 def _download_videos_infistar_on_demand(
-    *, task_id, search_terms, video_aspect, audio_duration, max_clip_duration,
+    *,
+    task_id,
+    search_terms,
+    video_aspect,
+    audio_duration,
+    max_clip_duration,
 ):
     """逐段下单；素材够用即停止，未知状态或下载失败不继续购买下一段。"""
     try:
         required = float(audio_duration)
         clip_duration = int(max_clip_duration)
     except (ValueError, TypeError, OverflowError) as exc:
-        raise infistar_video.InfistarVideoError("Infistar duration must be finite and positive") from exc
+        raise infistar_video.InfistarVideoError(
+            "Infistar duration must be finite and positive"
+        ) from exc
     if not math.isfinite(required) or clip_duration <= 0:
-        raise infistar_video.InfistarVideoError("Infistar duration must be finite and positive")
+        raise infistar_video.InfistarVideoError(
+            "Infistar duration must be finite and positive"
+        )
     paths = []
     sources = []
     covered = 0.0
@@ -3755,7 +4663,8 @@ def _download_videos_infistar_on_demand(
             if covered >= required:
                 break
             item = infistar_video.generate_video(
-                search_term=term, video_aspect=video_aspect,
+                search_term=term,
+                video_aspect=video_aspect,
                 output_dir=utils.task_dir(task_id),
             )
             paths.append(item.url)

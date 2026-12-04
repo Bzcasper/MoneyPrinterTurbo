@@ -16,9 +16,14 @@ model_size = config.whisper.get("model_size", "large-v3")
 device = config.whisper.get("device", "cpu")
 compute_type = config.whisper.get("compute_type", "int8")
 initial_prompt = config.whisper.get("initial_prompt", "") or None
+# 0 keeps the upstream sequential decoding path. A positive value enables
+# faster-whisper's batched pipeline, which transcribes several VAD chunks in
+# parallel and is several times faster on a GPU.
+batch_size = int(config.whisper.get("batch_size", 0) or 0)
 _WHISPER_NOT_IMPORTED = object()
 WhisperModel = _WHISPER_NOT_IMPORTED
 model = None
+_batched_pipeline = None
 _model_init_lock = threading.Lock()
 
 
@@ -64,6 +69,19 @@ def _ensure_model_loaded() -> bool:
     return True
 
 
+def _transcriber():
+    """Return the batched pipeline when configured, otherwise the plain model."""
+    global _batched_pipeline
+    if batch_size <= 0:
+        return model
+    with _model_init_lock:
+        if _batched_pipeline is None:
+            from faster_whisper import BatchedInferencePipeline
+
+            _batched_pipeline = BatchedInferencePipeline(model=model)
+    return _batched_pipeline
+
+
 def create(
     audio_file,
     subtitle_file: str = "",
@@ -72,7 +90,9 @@ def create(
 ):
     if not _ensure_model_loaded():
         if WhisperModel is None:
-            logger.warning("faster_whisper not available, skipping whisper subtitle generation")
+            logger.warning(
+                "faster_whisper not available, skipping whisper subtitle generation"
+            )
             return ""
         return None
 
@@ -81,12 +101,13 @@ def create(
     if not subtitle_file:
         subtitle_file = f"{audio_file}.srt"
 
-    segments, info = model.transcribe(
+    segments, info = _transcriber().transcribe(
         audio_file,
         beam_size=5,
         word_timestamps=True,
         vad_filter=True,
         vad_parameters=dict(min_silence_duration_ms=500),
+        **({"batch_size": batch_size} if batch_size > 0 else {}),
         **({"initial_prompt": initial_prompt} if initial_prompt else {}),
     )
 

@@ -129,6 +129,9 @@ class VideoParams(BaseModel):
     video_count: int = Field(default=1, ge=1)
 
     video_source: Optional[str] = "pexels"
+    content_vertical: Literal["none", "diy", "type_beat", "jewelry"] = "none"
+    firefly_scene_prompts: bool = False
+    firefly_hero_shot: bool = False
     video_materials: Optional[List[MaterialInfo]] = (
         None  # Materials used to generate the video
     )
@@ -144,6 +147,18 @@ class VideoParams(BaseModel):
     bgm_type: Optional[str] = "random"
     bgm_file: Optional[str] = ""
     bgm_volume: Optional[float] = Field(default=0.2, allow_inf_nan=False)
+    beat_length_mode: bool = False
+    beat_sync_cuts: bool = True
+    beat_visual_effects: bool = True
+    beat_overlay_cards: bool = False
+    beat_title: str = Field(default="", max_length=200)
+    beat_bpm: float = Field(default=0.0, ge=0, le=400, allow_inf_nan=False)
+    beat_cut_times: Optional[
+        List[Annotated[float, Field(ge=0, allow_inf_nan=False)]]
+    ] = Field(default=None, min_length=2, max_length=51)
+    beat_key: str = Field(default="", max_length=64)
+    beat_genre: str = Field(default="", max_length=100)
+    beat_lease_url: str = Field(default="", max_length=2048)
     # 视频配乐供应商共用提示词，WebUI 新任务统一写入该字段。保留下面的
     # Sonilo 专用字段以兼容旧任务记录和现有 CLI 参数。
     video_music_prompt: str = Field(default="", max_length=2000)
@@ -299,6 +314,12 @@ class VideoSocialMetadataParams:
 class TaskVideoRequest(VideoParams, BaseModel):
     # Bound API resource requests while leaving the CLI's explicit batch and
     # FFmpeg thread controls in VideoParams unchanged.
+    video_subject: str = Field(..., max_length=500)
+    video_script: str = Field(default="", max_length=8000)
+    video_terms: Optional[
+        Annotated[str, Field(max_length=8000)]
+        | Annotated[List[Annotated[str, Field(max_length=255)]], Field(max_length=50)]
+    ] = None
     video_count: int = Field(default=1, ge=1, le=5)
     video_clip_duration: int = Field(default=5, ge=1, le=15)
     n_threads: Optional[int] = Field(default=2, ge=1, le=16)
@@ -326,12 +347,17 @@ class TaskQueryRequest(BaseModel):
 
 
 class VideoScriptRequest(VideoScriptParams, BaseModel):
-    pass
+    video_subject: Optional[str] = Field(default="春天的花海", max_length=500)
 
 
 class VideoTermsRequest(VideoTermsParams, BaseModel):
     # Ordered term generation allocates an example list proportional to amount
     # before contacting the model. Reject malformed or excessive API requests.
+    video_subject: Optional[str] = Field(default="春天的花海", max_length=500)
+    video_script: Optional[str] = Field(
+        default="春天的花海，如诗如画般展现在眼前。万物复苏的季节里，大地披上了一袭绚丽多彩的盛装。金黄的迎春、粉嫩的樱花、洁白的梨花、艳丽的郁金香……",
+        max_length=8000,
+    )
     amount: int = Field(default=5, ge=1, le=50)
 
 

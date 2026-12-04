@@ -61,6 +61,7 @@ from app.services import (
     ofox,
     subtitle,
     useapi,
+    verticals,
     video,
     volcengine_seedance,
     voice,
@@ -136,7 +137,9 @@ VOICE_MODE_TTS = "tts"
 VOICE_MODE_UPLOAD = "upload"
 VOICE_MODE_NONE = "none"
 LOOMLOOM_MAX_POLL_FAILURES = 5
-AIGEI_WEBUI_UTM = "utm_source=webui&utm_medium=sponsorship&utm_campaign=moneyprinterturbo"
+AIGEI_WEBUI_UTM = (
+    "utm_source=webui&utm_medium=sponsorship&utm_campaign=moneyprinterturbo"
+)
 # WebUI 按素材能力分组展示视频来源，但底层仍保存原有 video_source 值。
 # AI 视频组与设置页共用同一业务顺序：合作服务商优先，并按秘塔、OFox、胜算云、
 # 火山引擎、无限星河排列；其余服务随后展示。这样两个入口的顺序一致，同时
@@ -154,7 +157,7 @@ VIDEO_SOURCE_GROUPS = {
         "muapi",
         "useapi",
     ),
-    "ai_image": ("openai_image", "codex_image", "useapi_image"),
+    "ai_image": ("openai_image", "firefly", "codex_image", "useapi_image"),
     "local": ("local",),
 }
 # Upload-Post 的 API Key 与发布用户分别在两个页面管理，并且发布用户名称
@@ -189,7 +192,11 @@ LOOMLOOM_VIDEO_MODEL_PRICES = (
         "￥0.350/条（480P）；￥0.770/条（720P）",
     ),
     (("即梦30文生视频720p", "jimeng30t2v720p"), "￥0.230/秒", "￥0.230/秒"),
-    (("即梦30pro视频", "jimeng30pro视频", "jimeng30provideo"), "￥1.000/秒", "￥1.000/秒"),
+    (
+        ("即梦30pro视频", "jimeng30pro视频", "jimeng30provideo"),
+        "￥1.000/秒",
+        "￥1.000/秒",
+    ),
     (("veo3", "googleveo3"), "￥1.400/秒", "￥1.400/秒"),
     (("veo31", "googleveo31"), "￥1.400/秒", "￥1.400/秒"),
     (
@@ -240,23 +247,15 @@ _FINAL_VIDEO_PATTERN = re.compile(
 # 字符串不使用 r'' 前缀：``\\`` 表示要排除的反斜杠本身，``\x``/``\u`` 转义由
 # Python 解析，避免把转义文本写进字符集。
 _DOWNLOAD_FILENAME_INVALID_PATTERN = re.compile(
-    "[<>:\"/\\\\|?*\\x00-\\x1f\\x7f-\\x9f"
+    '[<>:"/\\\\|?*\\x00-\\x1f\\x7f-\\x9f'
     "\\u200e\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]"
 )
 _WINDOWS_RESERVED_FILENAMES = frozenset(
     {"CON", "PRN", "AUX", "NUL"}
-    | {
-        f"{prefix}{number}"
-        for prefix in ("COM", "LPT")
-        for number in range(1, 10)
-    }
+    | {f"{prefix}{number}" for prefix in ("COM", "LPT") for number in range(1, 10)}
     # Win32 还会把 Latin-1 上标数字 ¹、²、³ 识别为设备编号。虽然这类主题
     # 很少见，但仍会导致 Windows 下载失败，因此与普通数字保留名统一处理。
-    | {
-        f"{prefix}{number}"
-        for prefix in ("COM", "LPT")
-        for number in ("¹", "²", "³")
-    }
+    | {f"{prefix}{number}" for prefix in ("COM", "LPT") for number in ("¹", "²", "³")}
 )
 _RUNTIME_CONFIG_SECTIONS = {
     "app": config.app,
@@ -315,9 +314,7 @@ CREDENTIAL_COMPANION_KEYS = {
     ),
 }
 
-NON_LLM_COMPANION_KEYS = {
-    "app": ("upload_post_username",)
-}
+NON_LLM_COMPANION_KEYS = {"app": ("upload_post_username",)}
 # 同一个密钥在不同面板可能使用各自的控件 key：音频面板直接编辑 Gemini 和
 # MiMo 的 LLM 密钥。恢复备份时必须清除每一个别名，否则遗留的旧值
 # 会在下一次 rerun 覆盖刚刚恢复的密钥。
@@ -535,9 +532,7 @@ def _sync_kokoro_config_from_session_state():
     _set_runtime_config(
         "kokoro",
         "api_key",
-        st.session_state.get(
-            "kokoro_api_key_input", config.kokoro.get("api_key", "")
-        ),
+        st.session_state.get("kokoro_api_key_input", config.kokoro.get("api_key", "")),
     )
     _set_runtime_config(
         "kokoro",
@@ -730,9 +725,7 @@ def _initialize_session_state():
         ),
         "subtitle_enabled_checkbox": _saved_ui_bool("subtitle_enabled", True),
         "stroke_color_picker": _saved_ui_color("stroke_color", "#000000"),
-        "stroke_width_slider": _saved_ui_number(
-            "stroke_width", 1.5, 0.0, 10.0
-        ),
+        "stroke_width_slider": _saved_ui_number("stroke_width", 1.5, 0.0, 10.0),
         "loomloom_candidate_count": _saved_ui_number(
             "loomloom_candidate_count",
             3,
@@ -1048,11 +1041,7 @@ def _scan_history_tasks(limit=30):
         if not isinstance(script_text, str):
             script_text = ""
         video_file = _find_final_task_video(task_path)
-        subject = (
-            params_data.get("video_subject")
-            or script_text[:40]
-            or name
-        )
+        subject = params_data.get("video_subject") or script_text[:40] or name
         tasks.append(
             {
                 "task_id": name,
@@ -1072,7 +1061,8 @@ def _scan_history_tasks(limit=30):
 def _collect_task_summaries(limit=20, *, include_history=True):
     history_tasks = (
         {task["task_id"]: task for task in _scan_history_tasks(limit=50)}
-        if include_history else {}
+        if include_history
+        else {}
     )
     active_tasks = _active_generation_tasks()
 
@@ -1470,11 +1460,15 @@ def _render_task_video_preview():
 def _render_task_manager_entry():
     # 任务可能由当前页面或其它页面触发生成。入口单独用 fragment 定时刷新，
     # 只更新任务数量和 popover 内容，不打断主页面表单输入。
-    key = f"task_manager_popover_{st.session_state.get('task_manager_popover_nonce', 0)}"
+    key = (
+        f"task_manager_popover_{st.session_state.get('task_manager_popover_nonce', 0)}"
+    )
     # macOS 首次读取文稿目录可能等待系统授权，用户打开任务列表时再读取历史。
     defer_history = is_desktop and sys.platform == "darwin"
     panel_open = defer_history and st.session_state.get(key, False)
-    task_summaries = _collect_task_summaries(include_history=not defer_history or panel_open)
+    task_summaries = _collect_task_summaries(
+        include_history=not defer_history or panel_open
+    )
     processing_task_count = _count_processing_tasks(task_summaries)
     label = _task_manager_label(processing_task_count)
     if defer_history:
@@ -1484,7 +1478,9 @@ def _render_task_manager_entry():
         st.session_state["task_manager_open_label"] = label
     with st.container(key="task_manager_entry", width="content"):
         panel = st.popover(
-            label, width="content", key=key,
+            label,
+            width="content",
+            key=key,
             on_change="rerun" if defer_history else "ignore",
         )
         if not defer_history or panel.open:
@@ -1579,12 +1575,34 @@ def _apply_restored_params(params):
     """
     video_terms = params.get("video_terms") or ""
     if isinstance(video_terms, list):
-        video_terms = ", ".join(str(term) for term in video_terms)
+        separator = "\n" if params.get("firefly_scene_prompts") else ", "
+        video_terms = separator.join(str(term) for term in video_terms)
 
     # 文案与高级脚本设置。
     st.session_state["video_subject"] = params.get("video_subject") or ""
     st.session_state["video_script"] = params.get("video_script") or ""
     st.session_state["video_terms"] = str(video_terms)
+    st.session_state["firefly_scene_prompts_input"] = bool(
+        params.get("firefly_scene_prompts", False)
+    )
+    st.session_state["firefly_hero_shot_input"] = bool(
+        params.get("firefly_hero_shot", False)
+    )
+    _set_stable_widget_value(
+        "content_vertical_select", params.get("content_vertical") or "none"
+    )
+    for name, default in {
+        "beat_length_mode": False,
+        "beat_sync_cuts": True,
+        "beat_visual_effects": True,
+        "beat_overlay_cards": False,
+        "beat_title": "",
+        "beat_bpm": 0.0,
+        "beat_key": "",
+        "beat_genre": "",
+        "beat_lease_url": "",
+    }.items():
+        st.session_state[f"{name}_input"] = params.get(name, default)
     _set_stable_widget_value(
         "script_language_select", params.get("video_language") or ""
     )
@@ -1671,7 +1689,8 @@ def _apply_restored_params(params):
         "subtitle_position_select", params.get("subtitle_position") or "bottom"
     )
     _set_stable_widget_value(
-        "subtitle_display_mode_select", params.get("subtitle_display_mode") or "sentence"
+        "subtitle_display_mode_select",
+        params.get("subtitle_display_mode") or "sentence",
     )
     _set_stable_widget_value(
         "subtitle_animation_select", params.get("subtitle_animation") or "none"
@@ -1900,7 +1919,9 @@ def _render_top_bar():
                     # 新语言页面把已经输入的主题、文案和关键词重置为空。
                     for content_key in ("video_subject", "video_script", "video_terms"):
                         if content_key in st.session_state:
-                            st.session_state[content_key] = st.session_state[content_key]
+                            st.session_state[content_key] = st.session_state[
+                                content_key
+                            ]
                     # 切换语言后强制刷新，避免 selectbox 继续展示旧语言文案。
                     st.rerun()
 
@@ -2096,7 +2117,9 @@ def _generation_is_busy(task_id):
     except Exception:
         # 查询异常时不能把“状态未知”当作已完成而放开重复提交。
         return True
-    return _normalize_task_state((task or {}).get("state")) == const.TASK_STATE_PROCESSING
+    return (
+        _normalize_task_state((task or {}).get("state")) == const.TASK_STATE_PROCESSING
+    )
 
 
 def _render_generation_activity(task):
@@ -2121,10 +2144,16 @@ def _render_generation_activity(task):
     }
     st.info(tr(labels.get(phase, "Generating Video")))
     now = time.time()
-    started = (task.get("generation_submitted_at") or task.get("generation_started_at")
-               or activity.get("started_at") or now)
+    started = (
+        task.get("generation_submitted_at")
+        or task.get("generation_started_at")
+        or activity.get("started_at")
+        or now
+    )
     elapsed = max(0, int(now - float(started)))
-    st.caption(tr("Generation Elapsed").format(time=f"{elapsed // 60:02d}:{elapsed % 60:02d}"))
+    st.caption(
+        tr("Generation Elapsed").format(time=f"{elapsed // 60:02d}:{elapsed % 60:02d}")
+    )
     if phase in {"submitting", "remote_queued", "generating", "checking"}:
         st.caption(tr("Generation Long Wait Hint"))
         if activity.get("retrying"):
@@ -2180,7 +2209,11 @@ def _render_generation_task_snapshot(task_id, task):
         st.error(f"{message}: {error}" if error else message)
         activity = task.get("generation_activity") or {}
         if activity.get("remote_id"):
-            st.warning(tr("Generation Existing Task Hint").format(task_id=activity["remote_id"]))
+            st.warning(
+                tr("Generation Existing Task Hint").format(
+                    task_id=activity["remote_id"]
+                )
+            )
         if not video_files:
             _render_generation_logs(task_id)
             return
@@ -2189,16 +2222,26 @@ def _render_generation_task_snapshot(task_id, task):
         _render_generation_logs(task_id)
         return
 
-    if state == const.TASK_STATE_COMPLETE:
-        st.success(tr("Video Generation Completed"))
+    st.success(tr("Video Generation Completed"))
+    metadata = task.get("publishing_metadata")
+    if isinstance(metadata, Mapping) and metadata:
+        with st.expander(tr("Beat Publishing Metadata"), expanded=True):
+            st.text(metadata.get("title", ""))
+            st.code(metadata.get("caption", ""), language=None)
+            st.text(" ".join(metadata.get("hashtags") or []))
     for warning in task.get("warnings") or []:
-        if isinstance(warning, Mapping) and warning.get("code") == "batch_materials_reused":
+        if (
+            isinstance(warning, Mapping)
+            and warning.get("code") == "batch_materials_reused"
+        ):
             st.warning(
                 tr("Batch Material Reuse Warning").format(
                     index=warning.get("video_index", ""), count=warning.get("count", 0)
                 )
             )
-        elif isinstance(warning, Mapping) and warning.get("code") == "sonilo_bgm_failed":
+        elif (
+            isinstance(warning, Mapping) and warning.get("code") == "sonilo_bgm_failed"
+        ):
             st.warning(
                 tr("Sonilo BGM Fallback Warning").format(
                     index=warning.get("video_index", "")
@@ -2217,16 +2260,13 @@ def _render_generation_task_snapshot(task_id, task):
             st.warning(str(warning))
 
     available_videos = [
-        (index, url)
-        for index, url in enumerate(video_files)
-        if os.path.isfile(url)
+        (index, url) for index, url in enumerate(video_files) if os.path.isfile(url)
     ]
     for index, url in enumerate(video_files):
         if os.path.isfile(url):
             continue
         logger.warning(
-            f"generated video is unavailable: "
-            f"task_id={task_id}, video_file={url}"
+            f"generated video is unavailable: task_id={task_id}, video_file={url}"
         )
 
     try:
@@ -2302,7 +2342,9 @@ def _render_running_generation_task(task_id):
         # 持久状态可能属于重启前或另一服务进程，不能断言远端任务已停止。
         # 只允许解除当前页面的跟踪，不取消任务、不改写其真实状态。
         st.warning(tr("Generation Untracked Worker Hint"))
-        if st.button(tr("Stop Tracking Generation"), key=f"stop_tracking_generation_{task_id}"):
+        if st.button(
+            tr("Stop Tracking Generation"), key=f"stop_tracking_generation_{task_id}"
+        ):
             _remove_active_generation_task(task_id)
             st.session_state["current_generation_task_id"] = ""
             st.query_params.pop("generation_task", None)
@@ -2398,9 +2440,11 @@ def format_llm_connection_error(provider_id, base_url, error):
     if provider_id in {"openai_codex", "openai_chatgpt"}:
         if provider_id == "openai_chatgpt":
             from app.services.chatgpt_oauth import ERROR_MESSAGES
+
             message_prefix = "chatgpt.oauth"
         else:
             from app.services.codex_oauth import ERROR_MESSAGES
+
             message_prefix = "codex.oauth"
 
         for key, message in ERROR_MESSAGES.items():
@@ -2421,8 +2465,10 @@ def format_llm_connection_error(provider_id, base_url, error):
         "unauthorized",
     )
     provider = get_llm_provider(provider_id)
-    if provider is None or not provider.service_endpoints or not any(
-        marker in normalized_error for marker in authentication_markers
+    if (
+        provider is None
+        or not provider.service_endpoints
+        or not any(marker in normalized_error for marker in authentication_markers)
     ):
         return error_text
 
@@ -2831,7 +2877,8 @@ def get_groq_model_ids(api_key: str, base_url: str) -> list[str]:
 
     try:
         response = trace_http_call(
-            "GET", requests.get,
+            "GET",
+            requests.get,
             models_url,
             headers={"Authorization": f"Bearer {api_key}"},
             timeout=10,
@@ -3460,6 +3507,7 @@ def _material_provider_labels():
         "muapi": tr("MuAPI AI Video"),
         "useapi": tr("useapi.net AI Video"),
         "openai_image": tr("OpenAI Compatible Text-to-Image"),
+        "firefly": tr("Firefly Text-to-Image"),
         "codex_image": tr("codex.image.label"),
         "useapi_image": tr("useapi.net Nano Banana Images"),
         "local": tr("Local file"),
@@ -4306,6 +4354,89 @@ def _render_material_provider_settings(provider):
                 "openai_image_prompt_template",
                 openai_image_prompt_template.strip(),
             )
+    elif provider == "firefly":
+        st.markdown(f"**{tr('Firefly Text-to-Image')}**")
+        st.caption(tr("Firefly Text-to-Image Help"))
+
+        firefly_webhook_url = st.text_input(
+            tr("Firefly Webhook URL"),
+            value=str(app_settings.get("firefly_webhook_url", "") or ""),
+            placeholder="http://localhost:5678/webhook/firefly-provider-generate",
+            help=tr("Firefly Webhook URL Help"),
+            key="firefly_webhook_url_input",
+            on_change=_save_settings_change,
+            args=("app", "firefly_webhook_url", "firefly_webhook_url_input", str.strip),
+        )
+        _set_runtime_config("app", "firefly_webhook_url", firefly_webhook_url.strip())
+
+        firefly_webhook_token = st.text_input(
+            tr("Firefly Webhook Token"),
+            value=str(app_settings.get("firefly_webhook_token", "") or ""),
+            type="password",
+            help=tr("Firefly Webhook Token Help"),
+            key="firefly_webhook_token_input",
+            on_change=_save_settings_change,
+            args=(
+                "app",
+                "firefly_webhook_token",
+                "firefly_webhook_token_input",
+                str.strip,
+            ),
+        )
+        _set_runtime_config(
+            "app", "firefly_webhook_token", firefly_webhook_token.strip()
+        )
+
+        with st.expander(tr("Firefly Advanced Settings"), expanded=False):
+            firefly_concurrency = st.number_input(
+                tr("Firefly Concurrency"),
+                min_value=1,
+                max_value=4,
+                value=material._get_firefly_concurrency(),
+                step=1,
+                help=tr("Firefly Concurrency Help"),
+                key="firefly_concurrency_input",
+                on_change=_save_settings_change,
+                args=("app", "firefly_concurrency", "firefly_concurrency_input", int),
+            )
+            _set_runtime_config("app", "firefly_concurrency", int(firefly_concurrency))
+
+            firefly_image_model = st.selectbox(
+                tr("Firefly Image Model"),
+                options=list(material.FIREFLY_IMAGE_MODELS.keys()),
+                index=list(material.FIREFLY_IMAGE_MODELS.keys()).index(
+                    material.FIREFLY_IMAGE_MODEL_DEFAULT
+                ),
+                format_func=lambda value: material.FIREFLY_IMAGE_MODELS[value],
+                help=tr("Firefly Image Model Help"),
+                key="firefly_image_model_select",
+                on_change=_save_settings_change,
+                args=(
+                    "app",
+                    "firefly_image_model",
+                    "firefly_image_model_select",
+                    lambda value: value,
+                ),
+            )
+            _set_runtime_config("app", "firefly_image_model", firefly_image_model)
+
+            firefly_prompt_template = st.text_input(
+                tr("Firefly Prompt Template"),
+                value=str(app_settings.get("firefly_prompt_template", "") or ""),
+                placeholder="cinematic photo of {term}, photorealistic",
+                help=tr("Firefly Prompt Template Help"),
+                key="firefly_prompt_template_input",
+                on_change=_save_settings_change,
+                args=(
+                    "app",
+                    "firefly_prompt_template",
+                    "firefly_prompt_template_input",
+                    str.strip,
+                ),
+            )
+            _set_runtime_config(
+                "app", "firefly_prompt_template", firefly_prompt_template.strip()
+            )
 
 
 def _open_desktop_storage_folder(path: Path):
@@ -4332,14 +4463,22 @@ def _render_desktop_storage_settings():
     invalid = False
     with st.container(horizontal=True, vertical_alignment="bottom", gap="small"):
         path = st.text_input(
-            tr("Storage Folder"), value=saved, key="desktop_storage_folder", disabled=busy,
+            tr("Storage Folder"),
+            value=saved,
+            key="desktop_storage_folder",
+            disabled=busy,
         )
         if desktop_storage.can_pick_directory():
             st.button(
-                tr("Choose Storage Folder"), key="choose_desktop_storage", disabled=busy,
-                on_click=_choose_desktop_storage_folder, args=(current,),
+                tr("Choose Storage Folder"),
+                key="choose_desktop_storage",
+                disabled=busy,
+                on_click=_choose_desktop_storage_folder,
+                args=(current,),
             )
-        if st.button(tr("Open Storage Folder Short"), key="open_desktop_storage_settings"):
+        if st.button(
+            tr("Open Storage Folder Short"), key="open_desktop_storage_settings"
+        ):
             _open_desktop_storage_folder(current)
         if path.strip() != saved and st.button(
             tr("Save Storage Folder"), key="save_desktop_storage", disabled=busy
@@ -5189,7 +5328,11 @@ def _loomloom_video_signature(batch, credential_fingerprint):
 def _loomloom_video_account_signature(token):
     """服务地址和凭据共同隔离模型目录及报价，不能跨端点复用已确认状态。"""
     values = config.snapshot_config_with_pending(config.app)
-    base_url = str(values.get("loomloom_base_url") or loomloom.DEFAULT_BASE_URL).strip().rstrip("/")
+    base_url = (
+        str(values.get("loomloom_base_url") or loomloom.DEFAULT_BASE_URL)
+        .strip()
+        .rstrip("/")
+    )
     payload = json.dumps([base_url, str(token or "").strip()])
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
@@ -5249,7 +5392,11 @@ def _loomloom_video_model_price(model):
 def _format_loomloom_video_model_option(model):
     """在模型名右侧展示短价格，避免多档分辨率价格把下拉框撑得过宽。"""
     compact_price, _ = _loomloom_video_model_price(model)
-    return f"{model.display_name} · {compact_price}" if compact_price else model.display_name
+    return (
+        f"{model.display_name} · {compact_price}"
+        if compact_price
+        else model.display_name
+    )
 
 
 def _effective_voice_rate_before_audio_panel():
@@ -5499,12 +5646,8 @@ def _render_loomloom_video_settings(params):
     _set_runtime_config("ui", "loomloom_video_scene_count", int(scene_count))
     if coverage_plan is not None:
         coverage_seconds = int(scene_count) * coverage_plan["clip_duration"]
-        shortfall_min = max(
-            coverage_plan["duration_min"] - coverage_seconds, 0.0
-        )
-        shortfall_max = max(
-            coverage_plan["duration_max"] - coverage_seconds, 0.0
-        )
+        shortfall_min = max(coverage_plan["duration_min"] - coverage_seconds, 0.0)
+        shortfall_max = max(coverage_plan["duration_max"] - coverage_seconds, 0.0)
         duration_basis = tr(coverage_plan["basis_key"]).format(
             duration=_format_numeric_range(
                 coverage_plan["duration_min"], coverage_plan["duration_max"]
@@ -5545,15 +5688,22 @@ def _render_loomloom_video_settings(params):
         st.session_state["loomloom_video_quote_error"] = ""
     quote_failed = bool(st.session_state.get("loomloom_video_quote_error"))
     # Quote 不创建付费任务，真正执行仍需用户明确勾选确认。
-    if (token and batch is not None and not quote_is_current and not quote_failed
-            and not _generation_is_busy(_current_generation_task_id())):
+    if (
+        token
+        and batch is not None
+        and not quote_is_current
+        and not quote_failed
+        and not _generation_is_busy(_current_generation_task_id())
+    ):
         st.session_state["loomloom_video_confirm_charge"] = False
         try:
             quote_result = _create_loomloom_video_backend().quote(batch)
         except (loomloom.LoomLoomError, ValueError) as exc:
             logger.warning(f"failed to quote LoomLoom videos: error={exc}")
             st.session_state["loomloom_video_quote_error_signature"] = input_signature
-            st.session_state["loomloom_video_quote_error"] = str(exc) or type(exc).__name__
+            st.session_state["loomloom_video_quote_error"] = (
+                str(exc) or type(exc).__name__
+            )
         else:
             st.session_state["loomloom_video_batch"] = batch
             st.session_state["loomloom_video_quote"] = quote_result
@@ -5684,9 +5834,9 @@ def _render_local_script_generation(params):
         else:
             st.session_state["video_script"] = script
             st.session_state["video_terms"] = ", ".join(terms)
-            st.session_state["loomloom_video_scene_autofill_digest"] = (
-                hashlib.sha256(script.strip().encode("utf-8")).hexdigest()
-            )
+            st.session_state["loomloom_video_scene_autofill_digest"] = hashlib.sha256(
+                script.strip().encode("utf-8")
+            ).hexdigest()
             if not terms:
                 # The generated script is kept; blank keywords are generated
                 # from it when the video is made.
@@ -5728,9 +5878,9 @@ def _render_loomloom_candidates():
         st.session_state["video_script"] = selected.script
         st.session_state["video_terms"] = ", ".join(selected.video_terms)
         # 与普通大模型生成文案保持一致：应用新候选后仅推荐一次素材数量。
-        st.session_state["loomloom_video_scene_autofill_digest"] = (
-            hashlib.sha256(selected.script.strip().encode("utf-8")).hexdigest()
-        )
+        st.session_state["loomloom_video_scene_autofill_digest"] = hashlib.sha256(
+            selected.script.strip().encode("utf-8")
+        ).hexdigest()
         st.toast(tr("LoomLoom Candidate Applied"))
 
 
@@ -5836,9 +5986,7 @@ def _render_loomloom_script_generation(params):
         key="loomloom_script_duration_seconds",
     )
     _set_runtime_config("ui", "loomloom_candidate_count", int(candidate_count))
-    _set_runtime_config(
-        "ui", "loomloom_script_duration_seconds", int(duration_seconds)
-    )
+    _set_runtime_config("ui", "loomloom_script_duration_seconds", int(duration_seconds))
     input_signature = _loomloom_script_signature(
         subject=params.video_subject,
         language=params.video_language,
@@ -5996,6 +6144,81 @@ def _render_loomloom_script_generation(params):
     _render_loomloom_candidates()
 
 
+def _apply_content_vertical() -> None:
+    """stable_selectbox 回调：把内容垂类预设写入各控件的 session_state。
+
+    必须在对应控件渲染之前执行；调用点位于脚本设置区顶部，
+    而被写入的 aspect/voice/bgm 控件都在其后渲染，因此同一次 rerun
+    内即可生效。段落数滑块在同一区域，同样可直接覆盖。
+    """
+    selected = st.session_state.get(
+        localized_widget_key("content_vertical_select"), "none"
+    )
+    preset = verticals.get_vertical(selected)
+    applied = verticals.apply_vertical_to_session_state(st.session_state, selected)
+    for base_key, value in applied["stable"].items():
+        _set_stable_widget_value(base_key, value)
+    if preset["aspect"]:
+        # 分辨率控件按素材源各有一份 key，且可能尚未初始化：当前源的 key
+        # 必须主动创建（grouped_selectbox 会优先读 session_state），
+        # 其余已存在的 key 一并同步，保证切换素材源后仍保持预设比例。
+        current_source = st.session_state.get(
+            localized_widget_key("video_source_select"), "pexels"
+        )
+        st.session_state[localized_widget_key(f"video_aspect_for_{current_source}")] = (
+            preset["aspect"]
+        )
+        for state_key in list(st.session_state.keys()):
+            if state_key.startswith("video_aspect_for_"):
+                st.session_state[state_key] = preset["aspect"]
+    st.session_state["content_vertical_notes"] = applied["notes"]
+
+
+def _render_vertical_publishing_settings(params):
+    key = params.content_vertical
+    if key == "none":
+        return
+    settings = verticals.get_publishing_settings(key, config.app)
+    with st.expander(tr("Vertical Publishing Settings"), expanded=False):
+        st.caption(tr("Vertical Publishing Help"))
+        values = {
+            "username": st.text_input(
+                tr("Upload-Post Profile Username"),
+                value=settings.get("username", ""),
+                key=f"vertical_publish_{key}_username",
+            ),
+            "title_template": st.text_input(
+                tr("Publishing Title Template"),
+                value=settings.get("title_template", ""),
+                key=f"vertical_publish_{key}_title_template",
+            ),
+            "description_template": st.text_area(
+                tr("Publishing Description Template"),
+                value=settings.get("description_template", ""),
+                key=f"vertical_publish_{key}_description_template",
+                height=100,
+            ),
+        }
+        privacy_options = ["", "public", "unlisted", "private"]
+        privacy_labels = {
+            value: value or tr("Inherit Global Privacy") for value in privacy_options
+        }
+        saved_privacy = settings.get("youtube_privacy_status", "")
+        values["youtube_privacy_status"] = st.selectbox(
+            tr("YouTube Privacy Status"),
+            options=privacy_options,
+            index=privacy_options.index(saved_privacy)
+            if saved_privacy in privacy_options
+            else 0,
+            format_func=privacy_labels.get,
+            key=f"vertical_publish_{key}_youtube_privacy_status",
+        )
+        if any(value != settings.get(field, "") for field, value in values.items()):
+            bindings = dict(config.app.get("upload_post_verticals", {}))
+            bindings[key] = {**bindings.get(key, {}), **values}
+            _set_runtime_config("app", "upload_post_verticals", bindings)
+
+
 def _render_script_settings(panel, params):
     """渲染文案设置并更新生成参数。"""
     with panel:
@@ -6081,6 +6304,29 @@ def _render_script_settings(panel, params):
                         "app", "script_generation_backend", script_generation_backend
                     )
 
+                    # format_func 在 AppTest 树重建时会在脚本上下文之外被调用，
+                    # 此时 tr() 读 session_state 会抛错并被 AppTest 静默回退为
+                    # 原始值，导致值对不上格式化后的选项。因此先在脚本运行期把
+                    # 标签翻好，format_func 只做纯字典查询。
+                    vertical_label_map = {
+                        vertical_key: tr(verticals.get_vertical(vertical_key)["label"])
+                        for vertical_key in verticals.VERTICAL_ORDER
+                    }
+                    content_vertical = stable_selectbox(
+                        tr("Content Vertical"),
+                        options=list(verticals.VERTICAL_ORDER),
+                        default_value="none",
+                        key="content_vertical_select",
+                        format_func=lambda value: vertical_label_map.get(value, value),
+                        help=tr("Content Vertical Help"),
+                        on_change=_apply_content_vertical,
+                    )
+                    params.content_vertical = content_vertical
+                    _set_runtime_config("ui", "content_vertical", content_vertical)
+                    vertical_notes = st.session_state.get("content_vertical_notes", [])
+                    if vertical_notes:
+                        st.info("\n".join(f"- {note}" for note in vertical_notes))
+
                     params.paragraph_number = st.slider(
                         tr("Script Paragraph Number"),
                         min_value=llm.MIN_SCRIPT_PARAGRAPH_NUMBER,
@@ -6143,6 +6389,8 @@ def _render_script_settings(panel, params):
                             )
                         )
 
+            _render_vertical_publishing_settings(params)
+
             # 模型发现只增强视频素材，不改变用户明确选择的文案 Provider。
             if _effective_script_generation_backend() == "loomloom":
                 _render_loomloom_script_generation(params)
@@ -6162,12 +6410,20 @@ def _render_script_settings(panel, params):
             regenerate_chinese = (
                 st.session_state.pop("aigei_keywords_pending", False) and is_aigei
             )
+            terms_prompt = (
+                verticals.get_vertical(params.content_vertical)["terms_prompt"]
+                if params.video_source == "firefly"
+                else ""
+            )
+            terms_options = {"terms_prompt": terms_prompt} if terms_prompt else {}
             generate_keywords = False
             if _effective_script_generation_backend() == "loomloom":
                 st.caption(tr("LoomLoom Video Terms Reuse Help"))
             else:
                 generate_keywords = st.button(
-                    tr("Generate Video Keywords"),
+                    tr("Generate Firefly Scene Prompts")
+                    if terms_prompt
+                    else tr("Generate Video Keywords"),
                     key="auto_generate_terms",
                     use_container_width=True,
                     type="secondary",
@@ -6179,27 +6435,74 @@ def _render_script_settings(panel, params):
                     st.toast(tr("Please Enter the Video Subject"))
                     st.warning(tr("Please Enter the Video Subject"))
                 else:
-                    with st.spinner(tr("Generating Video Keywords")):
+                    with st.spinner(
+                        tr("Generating Firefly Scene Prompts")
+                        if terms_prompt
+                        else tr("Generating Video Keywords")
+                    ):
                         terms = _run_llm_read_operation(
                             "generate_terms",
                             lambda app_config_snapshot: llm.generate_terms(
                                 params.video_subject,
                                 params.video_script,
-                                amount=8 if params.match_materials_to_script else 5,
-                                match_script_order=params.match_materials_to_script,
+                                amount=(
+                                    max(
+                                        1,
+                                        len(
+                                            voice.split_script_paragraphs(
+                                                params.video_script
+                                            )
+                                        ),
+                                    )
+                                    if video.is_diy_step_mode(params)
+                                    else 8
+                                    if params.match_materials_to_script
+                                    else 5
+                                ),
+                                match_script_order=params.match_materials_to_script
+                                or bool(terms_prompt),
                                 app_config=app_config_snapshot,
+                                **terms_options,
                                 keyword_language="zh" if regenerate_chinese else "en",
                             ),
                         )
                         if not terms:
                             st.error(tr("Video Keywords Generation Failed"))
                         else:
-                            st.session_state["video_terms"] = ", ".join(terms)
+                            st.session_state["firefly_scene_prompts_input"] = bool(
+                                terms_prompt
+                            )
+                            st.session_state["video_terms"] = (
+                                "\n" if terms_prompt else ", "
+                            ).join(terms)
 
-            params.video_terms = st.text_area(
-                tr("Aigei Video Keywords" if is_aigei else "Video Keywords"),
-                help=tr("Aigei Video Keywords Help" if is_aigei else "Video Keywords Help"),
+            if params.video_source == "firefly":
+                params.firefly_scene_prompts = st.checkbox(
+                    tr("Use Firefly Scene Prompts"),
+                    value=False,
+                    help=tr("Firefly Scene Prompts Help"),
+                    key="firefly_scene_prompts_input",
+                )
+                if video.is_diy_step_mode(params):
+                    st.caption(tr("DIY Step Visuals Help"))
+            if is_aigei:
+                keywords_label = tr("Aigei Video Keywords")
+                keywords_help = tr("Aigei Video Keywords Help")
+            elif params.firefly_scene_prompts:
+                keywords_label = tr("Firefly Scene Prompts")
+                keywords_help = tr("Firefly Scene Prompts Help")
+            else:
+                keywords_label = tr("Video Keywords")
+                keywords_help = tr("Video Keywords Help")
+            terms_text = st.text_area(
+                keywords_label,
+                help=keywords_help,
                 key="video_terms",
+            )
+            params.video_terms = (
+                [term.strip() for term in terms_text.splitlines() if term.strip()]
+                if params.firefly_scene_prompts
+                else terms_text
             )
 
 
@@ -6214,7 +6517,9 @@ def _render_video_settings(panel, params):
                 (tr("Random"), "random"),
             ]
             saved_video_source_name = str(
-                config.snapshot_config_with_pending(config.app).get("video_source", "pexels")
+                config.snapshot_config_with_pending(config.app).get(
+                    "video_source", "pexels"
+                )
                 or "pexels"
             )
             params.video_source = grouped_selectbox(
@@ -6248,7 +6553,9 @@ def _render_video_settings(panel, params):
                             key="aigei_regenerate_chinese_keywords",
                             type="secondary",
                             disabled=not has_narration,
-                            help=None if has_narration else tr("Please Enter the Video Subject"),
+                            help=None
+                            if has_narration
+                            else tr("Please Enter the Video Subject"),
                             on_click=st.session_state.update,
                             kwargs={"aigei_keywords_pending": True},
                         )
@@ -6277,16 +6584,26 @@ def _render_video_settings(panel, params):
             if params.video_source == "jalapeno":
                 st.caption(tr("Jalapeno Cloud Video Help"))
                 snapshot = config.snapshot_config_with_pending(config.app)
-                st.caption(tr("Jalapeno Cloud Video Specification").format(
-                    model=str(snapshot.get("jalapeno_video_model", "") or jalapeno_video.DEFAULT_MODEL),
-                    resolution=str(snapshot.get("jalapeno_video_resolution", "") or jalapeno_video.DEFAULT_RESOLUTION),
-                ))
+                st.caption(
+                    tr("Jalapeno Cloud Video Specification").format(
+                        model=str(
+                            snapshot.get("jalapeno_video_model", "")
+                            or jalapeno_video.DEFAULT_MODEL
+                        ),
+                        resolution=str(
+                            snapshot.get("jalapeno_video_resolution", "")
+                            or jalapeno_video.DEFAULT_RESOLUTION
+                        ),
+                    )
+                )
             if params.video_source == "wavespeed":
                 st.caption(tr("WaveSpeed AI Video Help"))
             if params.video_source == "volcengine_seedance":
                 st.caption(tr("Volcano Engine Seedance Help"))
             if params.video_source == "ofox":
-                st.caption(f"[OfoxAI]({OFOX_REFERRAL_URL}) · {tr('OFox AI Video Help')}")
+                st.caption(
+                    f"[OfoxAI]({OFOX_REFERRAL_URL}) · {tr('OFox AI Video Help')}"
+                )
             if params.video_source == "metaso_minimax":
                 st.caption(tr("Metaso MiniMax H3 Help"))
             if params.video_source == "muapi":
@@ -6434,12 +6751,13 @@ def _render_video_settings(panel, params):
                 help=tr("Video Fit Mode Help"),
             )
             params.video_fit_mode = VideoFitMode(selected_fit_mode)
-            _set_runtime_config(
-                "ui", "video_fit_mode", params.video_fit_mode.value
-            )
+            _set_runtime_config("ui", "video_fit_mode", params.video_fit_mode.value)
 
             if params.video_source in {
-                "local", "openai_image", "codex_image", "useapi_image"
+                "local",
+                "openai_image",
+                "codex_image",
+                "useapi_image",
             }:
                 image_motion_labels = {
                     ImageMotion.static.value: tr("Static Image"),
@@ -6450,7 +6768,9 @@ def _render_video_settings(panel, params):
                         tr("Image Motion"),
                         options=list(image_motion_labels),
                         default_value=_saved_ui_choice(
-                            "image_motion", list(image_motion_labels), ImageMotion.zoom.value,
+                            "image_motion",
+                            list(image_motion_labels),
+                            ImageMotion.zoom.value,
                             # 生成任务持锁时，切换语言或素材来源会重建控件；
                             # 此时必须恢复尚未落盘的最新选择，不能写回旧配置值。
                             section=config.snapshot_config_with_pending(config.ui),
@@ -6466,7 +6786,11 @@ def _render_video_settings(panel, params):
             # 范围，既避免 2/3 秒被按 4 秒计费，也让 WebUI 与 CLI、服务层一致。
             if params.video_source == "infistar":
                 # 每种模型先提供实测的固定规格；不把被 API 拒绝的时长发往付费接口。
-                video_clip_durations = [infistar_video.MODELS.get(selected_infistar_model, {"seconds": 5})["seconds"]]
+                video_clip_durations = [
+                    infistar_video.MODELS.get(selected_infistar_model, {"seconds": 5})[
+                        "seconds"
+                    ]
+                ]
             elif params.video_source == "metaso_minimax":
                 video_clip_durations = list(
                     range(
@@ -6502,9 +6826,7 @@ def _render_video_settings(panel, params):
                 key="video_clip_duration_select",
                 help=tr("Clip Duration Help"),
             )
-            _set_runtime_config(
-                "ui", "video_clip_duration", params.video_clip_duration
-            )
+            _set_runtime_config("ui", "video_clip_duration", params.video_clip_duration)
             clip_speed_key = localized_widget_key("video_clip_speed_slider")
             # session_state 可能来自旧任务、API 参数或旧版页面状态。控件创建前
             # 统一归一化，既保留合法选择，也确保 slider 始终收到 0.5～2.0
@@ -6529,9 +6851,7 @@ def _render_video_settings(panel, params):
             params.video_count = stable_selectbox(
                 tr("Number of Videos Generated Simultaneously"),
                 options=video_count_options,
-                default_value=_saved_ui_choice(
-                    "video_count", video_count_options, 1
-                ),
+                default_value=_saved_ui_choice("video_count", video_count_options, 1),
                 key="video_count_select",
             )
             _set_runtime_config("ui", "video_count", params.video_count)
@@ -6611,17 +6931,30 @@ def _render_video_settings(panel, params):
                 _render_seedance_video_settings(params)
             if params.video_source == "infistar":
                 st.warning(tr("Infistar Video Billing Notice"))
-                st.checkbox(tr("Confirm Infistar Charge"), key="infistar_confirm_charge")
+                st.checkbox(
+                    tr("Confirm Infistar Charge"), key="infistar_confirm_charge"
+                )
             if params.video_source == "jalapeno":
                 _sync_jalapeno_charge_confirmation(params)
                 st.warning(tr("Jalapeno Cloud Video Billing Notice"))
-                st.checkbox(tr("Confirm Jalapeno Cloud Charge"), key="jalapeno_confirm_charge")
+                st.checkbox(
+                    tr("Confirm Jalapeno Cloud Charge"), key="jalapeno_confirm_charge"
+                )
             if params.video_source == "ofox":
                 _render_ofox_video_settings(params)
             if params.video_source == "metaso_minimax":
                 _render_metaso_minimax_video_settings(params)
             if params.video_source == "muapi":
                 _render_muapi_video_settings(params)
+            if params.video_source == "firefly":
+                params.firefly_hero_shot = st.checkbox(
+                    tr("Firefly Hero Shot"),
+                    value=bool(config.ui.get("firefly_hero_shot", False)),
+                    help=tr("Firefly Hero Shot Help"),
+                    key="firefly_hero_shot_input",
+                )
+                _set_runtime_config("ui", "firefly_hero_shot", params.firefly_hero_shot)
+                _render_firefly_test_image(params)
             if params.video_source == "useapi":
                 _render_useapi_video_settings(
                     params, _useapi_model_label(_useapi_selected_model())
@@ -6634,6 +6967,235 @@ def _render_video_settings(panel, params):
                     params, useapi.image_model_label(_useapi_selected_image_model())
                 )
     return uploaded_files
+
+
+def _firefly_test_fingerprint(params):
+    values = [
+        str(config.app.get("firefly_webhook_url", "") or "").strip(),
+        str(config.app.get("firefly_webhook_token", "") or "").strip(),
+        material._firefly_image_model(),
+        VideoAspect(params.video_aspect).value,
+    ]
+    return hashlib.sha256(json.dumps(values).encode("utf-8")).hexdigest()
+
+
+def _render_firefly_test_image(params):
+    enabled = material.is_firefly_enabled()
+    clicked = st.button(
+        tr("Firefly Test One Image"),
+        key="firefly_test_image_button",
+        help=tr("Firefly Test Image Help"),
+        disabled=not enabled,
+    )
+    if not enabled:
+        st.caption(tr("Firefly Test Needs Webhook"))
+        return
+    fingerprint = _firefly_test_fingerprint(params)
+    if clicked:
+        try:
+            started = time.monotonic()
+            with (
+                st.spinner(tr("Firefly Testing Image")),
+                tempfile.TemporaryDirectory() as directory,
+            ):
+                items = material.generate_images_firefly(
+                    "A single wooden block on a plain workbench, soft daylight, no text or logos.",
+                    minimum_duration=1,
+                    video_aspect=params.video_aspect,
+                    save_dir=directory,
+                    scene_prompt=True,
+                )
+                if len(items) != 1:
+                    st.error(tr("Firefly Test Failed"))
+                    return
+                image_bytes = Path(items[0].url).read_bytes()
+            st.session_state["firefly_test_image"] = {
+                "fingerprint": fingerprint,
+                "image": image_bytes,
+                "seconds": max(time.monotonic() - started, 0.1),
+            }
+        except Exception as exc:
+            logger.warning(f"Firefly image test failed: {type(exc).__name__}")
+            st.error(tr("Firefly Test Failed"))
+            return
+    preview = st.session_state.get("firefly_test_image", {})
+    if preview.get("fingerprint") == fingerprint:
+        st.image(preview["image"], caption=tr("Firefly Test Image"))
+
+
+def _firefly_uploaded_audio_duration(uploaded):
+    """Probe an upload locally once per content digest, without persisting it."""
+    if uploaded is None:
+        return None
+    suffix = Path(uploaded.name).suffix.lower()
+    buffer = uploaded.getbuffer()
+    if (
+        suffix not in CUSTOM_AUDIO_EXTENSIONS
+        or len(buffer) > bgm_service.MAX_BGM_UPLOAD_BYTES
+    ):
+        return None
+    fingerprint = hashlib.sha256(buffer).hexdigest()
+    cached = st.session_state.get("firefly_upload_duration", {})
+    if cached.get("fingerprint") == (suffix, fingerprint):
+        return cached.get("duration")
+    duration = None
+    try:
+        with tempfile.TemporaryDirectory() as directory:
+            audio_path = Path(directory) / f"estimate{suffix}"
+            audio_path.write_bytes(buffer)
+            measured = voice.get_audio_duration(str(audio_path))
+        if math.isfinite(measured) and measured > 0:
+            duration = float(measured)
+    except (OSError, TypeError, ValueError):
+        pass
+    st.session_state["firefly_upload_duration"] = {
+        "fingerprint": (suffix, fingerprint),
+        "duration": duration,
+    }
+    return duration
+
+
+def _firefly_generation_estimate(
+    params, uploaded_audio_file=None, uploaded_bgm_file=None
+):
+    """Estimate successful image requests and generation waves; never call a provider."""
+    if params.video_source != "firefly":
+        return None
+    script = utils.remove_pause_tags(params.video_script or "")
+    paragraphs = len(voice.split_script_paragraphs(script)) or max(
+        int(params.paragraph_number), 1
+    )
+    diy = video.is_diy_step_mode(params)
+    terms = params.video_terms
+    if terms:
+        try:
+            if isinstance(terms, str):
+                if params.firefly_scene_prompts:
+                    terms = (
+                        json.loads(terms)
+                        if terms.lstrip().startswith("[")
+                        else terms.splitlines()
+                    )
+                else:
+                    terms = re.split(r"[,，]", terms)
+            if not isinstance(terms, list) or not all(
+                isinstance(term, str) for term in terms
+            ):
+                return None
+            available = sum(bool(term.strip()) for term in terms)
+        except json.JSONDecodeError:
+            return None
+    else:
+        available = paragraphs if diy else 8 if params.match_materials_to_script else 5
+    if available == 0 or (diy and available != paragraphs):
+        return None
+    duration_range = None
+    if not diy:
+        if video.is_beat_length_mode(params):
+            duration = _firefly_uploaded_audio_duration(uploaded_bgm_file)
+            if duration is None and params.bgm_type == "custom" and params.bgm_file:
+                try:
+                    duration = voice.get_audio_duration(
+                        bgm_service.resolve_bgm_file(params.bgm_file)
+                    )
+                except (OSError, ValueError):
+                    duration = None
+        else:
+            duration = _firefly_uploaded_audio_duration(uploaded_audio_file)
+            if duration is None and script:
+                if voice.is_no_voice(params.voice_name):
+                    duration = math.ceil(voice.estimate_no_voice_duration(script))
+                else:
+                    duration = _matching_full_voice_preview_duration(
+                        script, params.voice_rate
+                    )
+                    if duration is not None:
+                        duration = math.ceil(duration)
+            if duration is None and script:
+                duration_range = _estimate_voiceover_duration_range(
+                    script, params.voice_rate
+                )
+                if duration_range is not None:
+                    duration_range = tuple(math.ceil(value) for value in duration_range)
+        if (
+            isinstance(duration, (int, float))
+            and math.isfinite(duration)
+            and duration > 0
+        ):
+            duration_range = (duration, duration)
+    image_min = image_max = available
+    if duration_range is not None:
+        image_min, image_max = (
+            min(
+                available,
+                max(
+                    1,
+                    math.ceil(
+                        duration * params.video_count / params.video_clip_duration
+                    ),
+                ),
+            )
+            for duration in duration_range
+        )
+    if params.firefly_hero_shot and (
+        diy
+        or min(
+            params.video_clip_duration,
+            duration_range[0] * params.video_count
+            if duration_range is not None
+            else params.video_clip_duration,
+        )
+        <= material.FIREFLY_VIDEO_DURATION
+    ):
+        # The native clip can replace the first image, but its actual duration
+        # is known only after download. Include the possible filler in the range.
+        image_min = max(0, image_min - 1)
+    concurrency = material._get_firefly_concurrency()
+    sample = st.session_state.get("firefly_test_image", {})
+    seconds = (
+        sample.get("seconds")
+        if sample.get("fingerprint") == _firefly_test_fingerprint(params)
+        else None
+    )
+    if isinstance(seconds, (int, float)) and math.isfinite(seconds) and seconds > 0:
+        seconds_min, seconds_max = seconds * 0.75, seconds * 1.5
+        basis_key = "Firefly Estimate Measured"
+    else:
+        seconds_min, seconds_max = 120, 300
+        basis_key = "Firefly Estimate Assumed"
+    return {
+        "image_min": image_min,
+        "image_max": image_max,
+        "concurrency": concurrency,
+        "minutes_min": math.ceil(image_min / concurrency) * seconds_min / 60,
+        "minutes_max": math.ceil(image_max / concurrency) * seconds_max / 60,
+        "basis_key": basis_key,
+    }
+
+
+def _render_firefly_generation_estimate(params, uploaded_audio_file, uploaded_bgm_file):
+    if params.video_source != "firefly":
+        return
+    estimate = _firefly_generation_estimate(
+        params, uploaded_audio_file, uploaded_bgm_file
+    )
+    if estimate is None:
+        st.caption(tr("Firefly Estimate Unavailable"))
+        return
+    st.info(
+        tr("Firefly Generation Estimate").format(
+            images=_format_numeric_range(
+                estimate["image_min"], estimate["image_max"], digits=0
+            ),
+            minutes=_format_numeric_range(
+                estimate["minutes_min"], estimate["minutes_max"]
+            ),
+            concurrency=estimate["concurrency"],
+        )
+    )
+    st.caption(tr(estimate["basis_key"]))
+    if params.firefly_hero_shot:
+        st.caption(tr("Firefly Hero Estimate"))
 
 
 def _render_wavespeed_video_settings(params):
@@ -6656,9 +7218,7 @@ def _render_wavespeed_video_settings(params):
         max_clips = max(
             math.ceil(estimated_range[1] * video_count / clip_duration), min_clips
         )
-        st.warning(
-            tr("WaveSpeed Billing Notice").format(min=min_clips, max=max_clips)
-        )
+        st.warning(tr("WaveSpeed Billing Notice").format(min=min_clips, max=max_clips))
     else:
         st.warning(tr("WaveSpeed Billing Notice Without Script"))
     st.checkbox(
@@ -6783,27 +7343,39 @@ def _sync_jalapeno_charge_confirmation(params):
 
 def _jalapeno_charge_signature(params, snapshot):
     """使用同一快照检查费用确认，避免渲染与点击提交之间读取不同配置。"""
-    return hashlib.sha256(json.dumps([
-        jalapeno_video.get_api_key(snapshot),
-        snapshot.get("jalapeno_video_base_url", ""),
-        snapshot.get("jalapeno_video_model", ""),
-        snapshot.get("jalapeno_video_resolution", ""),
-        str(params.video_aspect), params.video_clip_duration, params.video_count,
-    ]).encode()).hexdigest()
+    return hashlib.sha256(
+        json.dumps(
+            [
+                jalapeno_video.get_api_key(snapshot),
+                snapshot.get("jalapeno_video_base_url", ""),
+                snapshot.get("jalapeno_video_model", ""),
+                snapshot.get("jalapeno_video_resolution", ""),
+                str(params.video_aspect),
+                params.video_clip_duration,
+                params.video_count,
+            ]
+        ).encode()
+    ).hexdigest()
 
 
 def _render_infistar_model_selector():
     """模型顺序固定为 Seedance、MiniMax、可灵；切换模型后重新确认费用。"""
     snapshot = config.snapshot_config_with_pending(config.app)
-    configured = str(snapshot.get("infistar_video_model", "") or infistar_video.DEFAULT_MODEL)
+    configured = str(
+        snapshot.get("infistar_video_model", "") or infistar_video.DEFAULT_MODEL
+    )
     options = list(infistar_video.MODELS)
     if configured not in options:
         options.append(configured)
         st.error(tr("Infistar Video Invalid Model"))
     model = stable_selectbox(
-        tr("Infistar Video Model"), options=options,
-        default_value=configured, key="infistar_video_model_select",
-        format_func=lambda value: infistar_video.MODELS.get(value, {"label": value})["label"],
+        tr("Infistar Video Model"),
+        options=options,
+        default_value=configured,
+        key="infistar_video_model_select",
+        format_func=lambda value: infistar_video.MODELS.get(value, {"label": value})[
+            "label"
+        ],
     )
     if st.session_state.get("infistar_previous_video_model") != model:
         st.session_state["infistar_confirm_charge"] = False
@@ -6811,7 +7383,11 @@ def _render_infistar_model_selector():
     _set_runtime_config("app", "infistar_video_model", model)
     profile = infistar_video.MODELS.get(model)
     if profile:
-        st.caption(tr("Infistar Video Specification").format(seconds=profile["seconds"], size=profile["size"]))
+        st.caption(
+            tr("Infistar Video Specification").format(
+                seconds=profile["seconds"], size=profile["size"]
+            )
+        )
         if model == "MiniMax-H3":
             st.info(tr("Infistar MiniMax Landscape Help"))
     return model
@@ -6829,9 +7405,7 @@ def _render_ofox_video_settings(params):
         max_clips = max(
             math.ceil(estimated_range[1] * video_count / clip_duration), min_clips
         )
-        st.warning(
-            tr("OFox Billing Notice").format(min=min_clips, max=max_clips)
-        )
+        st.warning(tr("OFox Billing Notice").format(min=min_clips, max=max_clips))
     else:
         st.warning(tr("OFox Billing Notice Without Script"))
     st.checkbox(
@@ -6906,9 +7480,7 @@ def _render_muapi_video_settings(params):
         max_clips = max(
             math.ceil(estimated_range[1] * video_count / clip_duration), min_clips
         )
-        st.warning(
-            tr("MuAPI Billing Notice").format(min=min_clips, max=max_clips)
-        )
+        st.warning(tr("MuAPI Billing Notice").format(min=min_clips, max=max_clips))
     else:
         st.warning(tr("MuAPI Billing Notice Without Script"))
     st.checkbox(
@@ -7289,9 +7861,10 @@ def _sync_voxcpm_reference_audio(uploaded_file) -> bytes | None:
         "audio_digest": hashlib.sha256(wav_audio).hexdigest(),
         "audio_bytes": wav_audio,
     }
-    if (
-        previous_digest != hashlib.sha256(wav_audio).hexdigest()
-        and not st.session_state.get(VOXCPM_SEPARATE_PROMPT_AUDIO_SESSION_KEY, False)
+    if previous_digest != hashlib.sha256(
+        wav_audio
+    ).hexdigest() and not st.session_state.get(
+        VOXCPM_SEPARATE_PROMPT_AUDIO_SESSION_KEY, False
     ):
         _clear_voxcpm_prompt_transcript()
     st.session_state.pop(VOXCPM_REFERENCE_AUDIO_ERROR_SESSION_KEY, None)
@@ -8108,9 +8681,7 @@ def _render_background_music_settings(params, elevenlabs_api_key_rendered=False)
             key="custom_bgm_file_input",
             disabled=uploaded_bgm_file is not None,
         )
-        _set_runtime_config(
-            "ui", "custom_bgm_file", custom_bgm_file.strip()
-        )
+        _set_runtime_config("ui", "custom_bgm_file", custom_bgm_file.strip())
         if uploaded_bgm_file is None and custom_bgm_file and bgm_enabled:
             # 文件名由服务层映射到 storage/bgm 或 resource/songs 后校验，
             # UI 不接受两个白名单目录之外的任意路径。
@@ -8191,9 +8762,7 @@ def _render_background_music_settings(params, elevenlabs_api_key_rendered=False)
             max_chars=sonilo_service.MAX_PROMPT_LENGTH,
             help=tr("Sonilo Music Prompt Help"),
         ).strip()
-        _set_runtime_config(
-            "ui", "sonilo_bgm_prompt", params.video_music_prompt
-        )
+        _set_runtime_config("ui", "sonilo_bgm_prompt", params.video_music_prompt)
         if params.video_count > 1:
             st.warning(tr("Sonilo Multiple Videos Warning"))
         if st.button(
@@ -8220,9 +8789,7 @@ def _render_background_music_settings(params, elevenlabs_api_key_rendered=False)
             max_chars=elevenlabs_music_service.MAX_PROMPT_LENGTH,
             help=tr("ElevenLabs Music Prompt Help"),
         ).strip()
-        _set_runtime_config(
-            "ui", "elevenlabs_music_prompt", params.video_music_prompt
-        )
+        _set_runtime_config("ui", "elevenlabs_music_prompt", params.video_music_prompt)
         if params.video_count > 1:
             st.warning(tr("ElevenLabs Multiple Videos Warning"))
         if st.button(
@@ -8251,6 +8818,57 @@ def _render_background_music_settings(params, elevenlabs_api_key_rendered=False)
         st.warning(tr("ElevenLabs API Key Required"))
     st.session_state["last_rendered_bgm_type"] = params.bgm_type
     return uploaded_bgm_file
+
+
+def _render_type_beat_settings(params):
+    with st.expander(tr("Type Beat Settings"), expanded=True):
+        defaults = {
+            "beat_length_mode": True,
+            "beat_sync_cuts": True,
+            "beat_visual_effects": True,
+            "beat_overlay_cards": False,
+            "beat_title": "",
+            "beat_bpm": 0.0,
+            "beat_key": "",
+            "beat_genre": "",
+            "beat_lease_url": "",
+        }
+        for name, default in defaults.items():
+            st.session_state.setdefault(f"{name}_input", default)
+        params.beat_length_mode = st.checkbox(
+            tr("Beat-Length Mode"),
+            key="beat_length_mode_input",
+            help=tr("Beat-Length Mode Help"),
+        )
+        params.beat_sync_cuts = st.checkbox(
+            tr("Beat-Synced Cuts"), key="beat_sync_cuts_input"
+        )
+        params.beat_visual_effects = st.checkbox(
+            tr("Noir Visual Effects"), key="beat_visual_effects_input"
+        )
+        params.beat_overlay_cards = st.checkbox(
+            tr("Show Beat Cards"), key="beat_overlay_cards_input"
+        )
+        params.beat_title = st.text_input(
+            tr("Beat Title"), key="beat_title_input", max_chars=200
+        ).strip()
+        params.beat_bpm = st.number_input(
+            tr("Beat BPM"),
+            min_value=0.0,
+            max_value=400.0,
+            step=0.1,
+            key="beat_bpm_input",
+            help=tr("Beat BPM Help"),
+        )
+        params.beat_key = st.text_input(
+            tr("Beat Key"), key="beat_key_input", max_chars=64
+        ).strip()
+        params.beat_genre = st.text_input(
+            tr("Beat Genre"), key="beat_genre_input", max_chars=100
+        ).strip()
+        params.beat_lease_url = st.text_input(
+            tr("Beat Lease URL"), key="beat_lease_url_input", max_chars=2048
+        ).strip()
 
 
 def _voice_rate_not_supported_help(tts_server, voice_name):
@@ -8425,9 +9043,8 @@ def _render_audio_settings(panel, params):
                 if voice.is_fish_audio_voice(v):
                     parts = v.split(":", 2)
                     display_name = parts[2] if len(parts) >= 3 else v
-                    return (
-                        display_name.replace("Female", tr("Female"))
-                        .replace("Male", tr("Male"))
+                    return display_name.replace("Female", tr("Female")).replace(
+                        "Male", tr("Male")
                     )
                 if voice.is_voxcpm_voice(v):
                     return v.split(":", 1)[1] or DEFAULT_VOXCPM_VOICE
@@ -8621,7 +9238,8 @@ def _render_audio_settings(panel, params):
             ):
                 saved_fish_api_key = (
                     config.fish_audio.get("api_key", "")
-                    if hasattr(config, "fish_audio") and isinstance(config.fish_audio, dict)
+                    if hasattr(config, "fish_audio")
+                    and isinstance(config.fish_audio, dict)
                     else ""
                 )
                 fish_audio_api_key = st.text_input(
@@ -8639,7 +9257,8 @@ def _render_audio_settings(panel, params):
                 ]
                 saved_fish_model = (
                     config.fish_audio.get("model", "s2.1-pro-free")
-                    if hasattr(config, "fish_audio") and isinstance(config.fish_audio, dict)
+                    if hasattr(config, "fish_audio")
+                    and isinstance(config.fish_audio, dict)
                     else "s2.1-pro-free"
                 )
                 if saved_fish_model not in _fish_audio_models:
@@ -8694,9 +9313,7 @@ def _render_audio_settings(panel, params):
                     key="voxcpm_reference_audio_uploader",
                     help=tr("VoxCPM Reference Audio Help"),
                 )
-                reference_audio = _sync_voxcpm_reference_audio(
-                    uploaded_reference_audio
-                )
+                reference_audio = _sync_voxcpm_reference_audio(uploaded_reference_audio)
                 st.caption(tr("VoxCPM Reference Audio Notice"))
                 reference_audio_error = st.session_state.get(
                     VOXCPM_REFERENCE_AUDIO_ERROR_SESSION_KEY
@@ -8767,9 +9384,7 @@ def _render_audio_settings(panel, params):
                         prompt_error = _get_voxcpm_prompt_validation_error()
                         if prompt_error:
                             st.error(
-                                tr("VoxCPM Prompt Invalid").format(
-                                    error=prompt_error
-                                )
+                                tr("VoxCPM Prompt Invalid").format(error=prompt_error)
                             )
                     else:
                         _clear_voxcpm_prompt_state()
@@ -8834,8 +9449,7 @@ def _render_audio_settings(panel, params):
             ):
                 kokoro_base_url = st.text_input(
                     tr("Kokoro Base URL"),
-                    value=config.kokoro.get("base_url")
-                    or DEFAULT_KOKORO_BASE_URL,
+                    value=config.kokoro.get("base_url") or DEFAULT_KOKORO_BASE_URL,
                     key="kokoro_base_url_input",
                     placeholder=tr("Kokoro Base URL Placeholder"),
                 )
@@ -8964,6 +9578,8 @@ def _render_audio_settings(panel, params):
                 params,
                 elevenlabs_api_key_rendered=elevenlabs_api_key_rendered,
             )
+            if params.content_vertical == "type_beat" and voice_mode == VOICE_MODE_NONE:
+                _render_type_beat_settings(params)
     return uploaded_audio_file, uploaded_bgm_file, voice_mode
 
 
@@ -9084,9 +9700,7 @@ def _render_subtitle_settings(panel, params):
                 disabled=subtitle_settings_disabled,
             )
             params.subtitle_animation = selected_anim
-            _set_runtime_config(
-                "ui", "subtitle_animation", params.subtitle_animation
-            )
+            _set_runtime_config("ui", "subtitle_animation", params.subtitle_animation)
 
             if params.subtitle_position == "custom":
                 saved_custom_position = config.ui.get(
@@ -9342,6 +9956,8 @@ def _render_generation_controls(
 
     _render_settings_transfer(params)
 
+    _render_firefly_generation_estimate(params, uploaded_audio_file, uploaded_bgm_file)
+
     generation_busy = _generation_is_busy(_current_generation_task_id())
     start_button = st.button(
         tr("Generating Video") if generation_busy else tr("Generate Video"),
@@ -9384,15 +10000,15 @@ def _render_generation_controls(
             if prompt_validation_error:
                 _remove_active_generation_task(task_id)
                 st.error(
-                    tr("VoxCPM Prompt Invalid").format(
-                        error=prompt_validation_error
-                    )
+                    tr("VoxCPM Prompt Invalid").format(error=prompt_validation_error)
                 )
                 st.stop()
             voxcpm_prompt_audio = _get_voxcpm_effective_prompt_audio()
             voxcpm_prompt_text = _get_voxcpm_prompt_text()
 
-        if not any(params.video_source in sources for sources in VIDEO_SOURCE_GROUPS.values()):
+        if not any(
+            params.video_source in sources for sources in VIDEO_SOURCE_GROUPS.values()
+        ):
             _remove_active_generation_task(task_id)
             st.error(tr("Please Select a Valid Video Source"))
             st.stop()
@@ -9428,7 +10044,8 @@ def _render_generation_controls(
             aigei_charge_signature = aigei.key_fingerprint(key)
             if (
                 not st.session_state.get("aigei_confirm_charge", False)
-                or st.session_state.get("aigei_charge_signature") != aigei_charge_signature
+                or st.session_state.get("aigei_charge_signature")
+                != aigei_charge_signature
             ):
                 _remove_active_generation_task(task_id)
                 st.error(tr("Confirm Aigei Charge Required"))
@@ -9468,10 +10085,14 @@ def _render_generation_controls(
             try:
                 snapshot = config.snapshot_config_with_pending(config.app)
                 jalapeno_video_endpoint = jalapeno_video.endpoint(snapshot)
-                if (not st.session_state.get("jalapeno_confirm_charge", False)
-                        or _jalapeno_charge_signature(params, snapshot)
-                        != st.session_state.get("jalapeno_charge_signature")):
-                    raise jalapeno_video.JalapenoVideoError(tr("Confirm Jalapeno Cloud Charge Required"))
+                if not st.session_state.get(
+                    "jalapeno_confirm_charge", False
+                ) or _jalapeno_charge_signature(
+                    params, snapshot
+                ) != st.session_state.get("jalapeno_charge_signature"):
+                    raise jalapeno_video.JalapenoVideoError(
+                        tr("Confirm Jalapeno Cloud Charge Required")
+                    )
             except jalapeno_video.JalapenoVideoError as exc:
                 _remove_active_generation_task(task_id)
                 st.error(str(exc))
@@ -9481,10 +10102,14 @@ def _render_generation_controls(
             try:
                 snapshot = config.snapshot_config_with_pending(config.app)
                 if not infistar_video.is_enabled(snapshot):
-                    raise infistar_video.InfistarVideoError(tr("Please Enter the Infistar API Key"))
+                    raise infistar_video.InfistarVideoError(
+                        tr("Please Enter the Infistar API Key")
+                    )
                 infistar_video.model_id(snapshot)
                 if not st.session_state.get("infistar_confirm_charge", False):
-                    raise infistar_video.InfistarVideoError(tr("Confirm Infistar Charge Required"))
+                    raise infistar_video.InfistarVideoError(
+                        tr("Confirm Infistar Charge Required")
+                    )
             except infistar_video.InfistarVideoError as exc:
                 _remove_active_generation_task(task_id)
                 st.error(str(exc))
@@ -9505,9 +10130,7 @@ def _render_generation_controls(
             st.stop()
 
         if params.video_source == "metaso_minimax" and not (
-            metaso_minimax.is_enabled(
-                config.snapshot_config_with_pending(config.app)
-            )
+            metaso_minimax.is_enabled(config.snapshot_config_with_pending(config.app))
         ):
             _remove_active_generation_task(task_id)
             st.error(tr("Please Enter the Metaso MiniMax API Key"))
@@ -9566,11 +10189,21 @@ def _render_generation_controls(
                 st.error(tr(error.key).format(**error.params))
                 st.stop()
 
-        if params.video_source == "openai_image" and not material.is_openai_image_enabled(
-            config.snapshot_config_with_pending(config.app)
+        if (
+            params.video_source == "openai_image"
+            and not material.is_openai_image_enabled(
+                config.snapshot_config_with_pending(config.app)
+            )
         ):
             _remove_active_generation_task(task_id)
             st.error(tr("Please Configure the OpenAI Image Source"))
+            st.stop()
+
+        if params.video_source == "firefly" and not material.is_firefly_enabled(
+            config.snapshot_config_with_pending(config.app)
+        ):
+            _remove_active_generation_task(task_id)
+            st.error(tr("Please Configure the Firefly Image Source"))
             st.stop()
 
         loomloom_video_request = None
@@ -9756,7 +10389,9 @@ def _render_generation_controls(
                     utils.task_dir(task_id),
                     "audio.mp3",
                 )
-                _stage_task_audio(preview_audio_file, reusable_voice_preview["audio_bytes"])
+                _stage_task_audio(
+                    preview_audio_file, reusable_voice_preview["audio_bytes"]
+                )
             except OSError as exc:
                 _remove_active_generation_task(task_id)
                 logger.error(f"failed to persist preview task audio: {exc}")
@@ -9782,10 +10417,16 @@ def _render_generation_controls(
                 voxcpm_reference_audio=voxcpm_reference_audio,
                 voxcpm_prompt_audio=voxcpm_prompt_audio,
                 voxcpm_prompt_text=voxcpm_prompt_text,
-                **({"jalapeno_video_endpoint": jalapeno_video_endpoint}
-                   if params.video_source == "jalapeno" else {}),
-                **({"aigei_charge_signature": aigei_charge_signature}
-                   if aigei_charge_signature is not None else {}),
+                **(
+                    {"jalapeno_video_endpoint": jalapeno_video_endpoint}
+                    if params.video_source == "jalapeno"
+                    else {}
+                ),
+                **(
+                    {"aigei_charge_signature": aigei_charge_signature}
+                    if aigei_charge_signature is not None
+                    else {}
+                ),
             )
             if loomloom_video_request is not None:
                 # 一个报价只允许提交一次。后台请求自带稳定幂等 ID；提交成功后
@@ -9839,6 +10480,13 @@ def _render_application():
     right_panel = panel[3]
 
     params = VideoParams(video_subject="")
+    params.video_source = str(
+        st.session_state.get(
+            localized_widget_key("video_source_select"),
+            config.app.get("video_source", "pexels"),
+        )
+        or "pexels"
+    )
     params.match_materials_to_script = bool(
         st.session_state.get("match_materials_to_script", False)
     )
