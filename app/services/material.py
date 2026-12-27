@@ -8,6 +8,7 @@ import math
 import operator
 import os
 import random
+import re
 import tempfile
 import threading
 import time
@@ -539,6 +540,8 @@ def search_videos_pixabay(
     search_term: str,
     minimum_duration: int,
     video_aspect: VideoAspect = VideoAspect.portrait,
+    *,
+    require_query_match: bool = False,
 ) -> List[MaterialInfo]:
     aspect = VideoAspect(video_aspect)
 
@@ -613,6 +616,8 @@ def search_videos_pixabay(
         for v in videos:
             if not isinstance(v, dict):
                 continue
+            if require_query_match and not _pixabay_query_matches(search_term, v):
+                continue
             duration = v.get("duration")
             # check if video has desired minimum duration
             if (
@@ -682,6 +687,41 @@ def search_videos_pixabay(
         )
 
     return []
+
+
+def _pixabay_query_matches(search_term: str, hit: dict) -> bool:
+    """Require evidence in provider tags, not the query we attach ourselves.
+
+    This is a conservative lexical check, not visual QA. Specific type-beat
+    treatments should yield no footage rather than unrelated popular results.
+    """
+    ignored = {
+        "a",
+        "an",
+        "the",
+        "and",
+        "or",
+        "in",
+        "on",
+        "of",
+        "with",
+        "to",
+        "dark",
+        "beat",
+    }
+
+    def tokens(text: str) -> set[str]:
+        return {
+            word[:-1]
+            if len(word) > 3 and word.endswith("s") and not word.endswith("ss")
+            else word
+            for word in re.findall(r"\w+", text.casefold())
+        }
+
+    query = tokens(search_term)
+    required = query - ignored or query
+    tags = hit.get("tags")
+    return bool(required) and isinstance(tags, str) and required <= tokens(tags)
 
 
 def search_videos_coverr(
@@ -3469,6 +3509,7 @@ def download_videos(
     image_motion: ImageMotion = ImageMotion.zoom,
     jalapeno_video_endpoint: volcengine_seedance.SeedanceEndpoint | None = None,
     codex_image_context=None,
+    require_query_match: bool = False,
 ) -> List[str]:
     """
     搜索并下载覆盖配音时长所需的素材，返回本地文件路径。
@@ -3514,6 +3555,15 @@ def download_videos(
         minimum_duration: int,
         video_aspect: VideoAspect,
     ) -> List[MaterialInfo]:
+        if source == "pixabay" and require_query_match:
+            # Legacy search caches lack provider tags. Bypass them so a query
+            # label on a cached unrelated clip never counts as match evidence.
+            return remote_search_videos(
+                search_term=search_term,
+                minimum_duration=minimum_duration,
+                video_aspect=video_aspect,
+                require_query_match=True,
+            )
         if source == "aigei":
             # 文件 ID 和报价依赖当前账号，跳过以公开直链为键的库存搜索缓存。
             return remote_search_videos(search_term, minimum_duration, video_aspect)
@@ -3657,7 +3707,7 @@ def download_videos(
 
     # Normalized as combine_videos() normalizes it.
     clip_speed = utils.normalize_clip_speed(clip_speed)
-    if match_script_order:
+    if match_script_order or (source == "pixabay" and require_query_match):
         return _download_videos_by_script_order(
             task_id=task_id,
             search_terms=search_terms,
@@ -3669,6 +3719,7 @@ def download_videos(
             material_directory=material_directory,
             progress_callback=progress_callback,
             save_paid_material=save_paid_material,
+            require_all_terms=source == "pixabay" and require_query_match,
         )
 
     valid_video_items = []
@@ -4487,6 +4538,7 @@ def _download_videos_by_script_order(
     progress_callback: Callable[[float], None] | None = None,
     clip_speed: float = 1.0,
     save_paid_material: Callable[[MaterialInfo, str], str] | None = None,
+    require_all_terms: bool = False,
 ) -> List[str]:
     """
     按脚本文案顺序下载素材。
@@ -4524,6 +4576,11 @@ def _download_videos_by_script_order(
 
         if term_items:
             candidate_groups.append((search_term, term_items))
+        elif require_all_terms:
+            logger.warning(
+                f"no verified stock candidates for required scene: {search_term!r}"
+            )
+            return []
 
     logger.info(
         f"found total ordered video candidates: {sum(len(items) for _, items in candidate_groups)}, "

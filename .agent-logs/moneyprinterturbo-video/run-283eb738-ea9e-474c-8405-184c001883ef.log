@@ -1,0 +1,41 @@
+2026-12-06 01:37:08.110 | INFO     | app.config.config:load_config:571 - load config from file: /home/bobby/projects/MoneyPrinterTurbo/config.toml
+2026-12-06 01:37:08.113 | INFO     | app.config.config:<module>:729 - MoneyPrinterTurbo v1.3.11
+2026-12-06 01:37:10 | INFO | "./cli.py:1772": _prepare_cli_materials - copied CLI local material into managed storage: source=/home/bobby/.gemini/antigravity/brain/ae179a51-be22-4e85-a29c-2de56934add8/diy_1_hook_1796549522665.jpg, target=./storage/local_videos/cli-material-f9b5b2529f444607a0183b87ba4ab624.jpg
+2026-12-06 01:37:10 | INFO | "./cli.py:1772": _prepare_cli_materials - copied CLI local material into managed storage: source=/home/bobby/.gemini/antigravity/brain/ae179a51-be22-4e85-a29c-2de56934add8/scratch/vids/clip_jar_prep.mp4, target=./storage/local_videos/cli-material-524c48ba88094a5da61bb56145a55d5b.mp4
+2026-12-06 01:37:10 | INFO | "./cli.py:1772": _prepare_cli_materials - copied CLI local material into managed storage: source=/home/bobby/.gemini/antigravity/brain/ae179a51-be22-4e85-a29c-2de56934add8/diy_2_pebbles_1796549660639.jpg, target=./storage/local_videos/cli-material-daf2d5d2f76f41e39abc1d9d5a0a158d.jpg
+2026-12-06 01:37:10 | INFO | "./cli.py:1772": _prepare_cli_materials - copied CLI local material into managed storage: source=/home/bobby/.gemini/antigravity/brain/ae179a51-be22-4e85-a29c-2de56934add8/diy_3_layers_1796549670208.jpg, target=./storage/local_videos/cli-material-6ff0614ae54c44d99fdb7312e18c59da.jpg
+2026-12-06 01:37:10 | INFO | "./cli.py:1772": _prepare_cli_materials - copied CLI local material into managed storage: source=/home/bobby/.gemini/antigravity/brain/ae179a51-be22-4e85-a29c-2de56934add8/scratch/vids/clip_scoop_soil.mp4, target=./storage/local_videos/cli-material-b0446a73158d47c6bf3afcb84766c704.mp4
+2026-12-06 01:37:10 | INFO | "./cli.py:1772": _prepare_cli_materials - copied CLI local material into managed storage: source=/home/bobby/.gemini/antigravity/brain/ae179a51-be22-4e85-a29c-2de56934add8/scratch/vids/clip_plant_succulent.mp4, target=./storage/local_videos/cli-material-16b2ecaebdd44ee99d9609dbd7ace6df.mp4
+2026-12-06 01:37:10 | INFO | "./cli.py:1772": _prepare_cli_materials - copied CLI local material into managed storage: source=/home/bobby/.gemini/antigravity/brain/ae179a51-be22-4e85-a29c-2de56934add8/scratch/vids/clip_top_stones.mp4, target=./storage/local_videos/cli-material-532edfee8a6c4fd48a470f8abdc4fa78.mp4
+2026-12-06 01:37:10 | INFO | "./cli.py:1772": _prepare_cli_materials - copied CLI local material into managed storage: source=/home/bobby/.gemini/antigravity/brain/ae179a51-be22-4e85-a29c-2de56934add8/scratch/vids/clip_mist_water.mp4, target=./storage/local_videos/cli-material-93818892309e466c80a42f187af7e925.mp4
+2026-12-06 01:37:10 | INFO | "./cli.py:1772": _prepare_cli_materials - copied CLI local material into managed storage: source=/home/bobby/.gemini/antigravity/brain/ae179a51-be22-4e85-a29c-2de56934add8/scratch/vids/clip_finished_smile.mp4, target=./storage/local_videos/cli-material-ee81067f75d740e3b2bca451a9c7d50c.mp4
+2026-12-06 01:37:10 | INFO | "./cli.py:1904": run_cli - start CLI task: task_id=283eb738-ea9e-474c-8405-184c001883ef, stop_at=video
+2026-12-06 01:37:10 | INFO | "./app/services/task.py:1999": _run_pipeline - start task: 283eb738-ea9e-474c-8405-184c001883ef, stop_at: video
+2026-12-06 01:37:10 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=preparing, provider=, remote_id=, elapsed=0s
+2026-12-06 01:37:10 | INFO | "./app/utils/utils.py:243": check_ffmpeg_ready - ffmpeg check passed, using: /usr/bin/ffmpeg
+2026-12-06 01:37:10 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=script, provider=, remote_id=, elapsed=0s
+2026-12-06 01:37:10 | INFO | "./app/services/task.py:500": generate_script - 
+
+## generating video script
+2026-12-06 01:37:10 | DEBUG | "./app/services/task.py:511": generate_script - video script: 
+Turn an empty glass jar into a lush desk terrarium in under three minutes. You only need a clear glass jar, smooth river pebbles, activated charcoal, cactus soil, and a small succulent.
+
+Start by pouring two inches of clean river pebbles into the bottom of the jar for drainage. Next, sprinkle a thin layer of activated charcoal to prevent mold, then add three inches of gritty cactus soil.
+
+Dig a small well in the center, tuck your succulent gently inside, and press the soil lightly around the roots. Finish by arranging decorative white stones and a touch of moss around the base.
+
+Give it a light mist once a week, keep the top open so it breathes, and place it in bright indirect sunlight for a fresh mini garden right on your desk.
+2026-12-06 01:37:10 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=terms, provider=, remote_id=, elapsed=0s
+2026-12-06 01:37:10 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=audio, provider=, remote_id=, elapsed=0s
+2026-12-06 01:37:10 | INFO | "./app/services/task.py:796": generate_audio - 
+
+## generating audio
+2026-12-06 01:37:10 | INFO | "./app/services/task.py:830": generate_audio - no custom audio file provided, using TTS to generate audio.
+2026-12-06 01:37:10 | INFO | "./app/services/voice.py:1745": azure_tts_v1 - start, voice name: en-US-AndrewMultilingualNeural, try: 1
+2026-12-06 01:37:13 | ERROR | "./app/services/voice.py:1792": azure_tts_v1 - failed, error: No audio was received. Please verify that your parameters are correct.
+2026-12-06 01:37:13 | INFO | "./app/services/voice.py:1745": azure_tts_v1 - start, voice name: en-US-AndrewMultilingualNeural, try: 2
+2026-12-06 01:37:16 | ERROR | "./app/services/voice.py:1792": azure_tts_v1 - failed, error: No audio was received. Please verify that your parameters are correct.
+2026-12-06 01:37:16 | INFO | "./app/services/voice.py:1745": azure_tts_v1 - start, voice name: en-US-AndrewMultilingualNeural, try: 3
+2026-12-06 01:37:19 | ERROR | "./app/services/voice.py:1792": azure_tts_v1 - failed, error: No audio was received. Please verify that your parameters are correct.
+2026-12-06 01:37:19 | ERROR | "./app/services/task.py:415": _mark_task_failed - task failed, task_id: 283eb738-ea9e-474c-8405-184c001883ef, stage: audio, error: failed to synthesize audio; verify the selected voice and TTS connectivity
+2026-12-06 01:37:19 | ERROR | "./cli.py:1923": run_cli - CLI task failed: task_id=283eb738-ea9e-474c-8405-184c001883ef, stop_at=video, stage=audio, error=failed to synthesize audio; verify the selected voice and TTS connectivity

@@ -1,0 +1,123 @@
+2026-12-06 01:38:03.208 | INFO     | app.config.config:load_config:571 - load config from file: /home/bobby/projects/MoneyPrinterTurbo/config.toml
+2026-12-06 01:38:03.210 | INFO     | app.config.config:<module>:729 - MoneyPrinterTurbo v1.3.11
+2026-12-06 01:38:04 | INFO | "./cli.py:1772": _prepare_cli_materials - copied CLI local material into managed storage: source=/home/bobby/.gemini/antigravity/brain/ae179a51-be22-4e85-a29c-2de56934add8/diy_1_hook_1796549522665.jpg, target=./storage/local_videos/cli-material-be1f68587aa94c82aed697205e7bdf90.jpg
+2026-12-06 01:38:04 | INFO | "./cli.py:1772": _prepare_cli_materials - copied CLI local material into managed storage: source=/home/bobby/.gemini/antigravity/brain/ae179a51-be22-4e85-a29c-2de56934add8/scratch/vids/clip_jar_prep.mp4, target=./storage/local_videos/cli-material-03e094c60b7f44e49782b1adcca7c324.mp4
+2026-12-06 01:38:04 | INFO | "./cli.py:1772": _prepare_cli_materials - copied CLI local material into managed storage: source=/home/bobby/.gemini/antigravity/brain/ae179a51-be22-4e85-a29c-2de56934add8/diy_2_pebbles_1796549660639.jpg, target=./storage/local_videos/cli-material-880beb6ce29544be96ff90de4639f2a6.jpg
+2026-12-06 01:38:04 | INFO | "./cli.py:1772": _prepare_cli_materials - copied CLI local material into managed storage: source=/home/bobby/.gemini/antigravity/brain/ae179a51-be22-4e85-a29c-2de56934add8/diy_3_layers_1796549670208.jpg, target=./storage/local_videos/cli-material-158b36ec81154929980b6a1df85f1c04.jpg
+2026-12-06 01:38:04 | INFO | "./cli.py:1772": _prepare_cli_materials - copied CLI local material into managed storage: source=/home/bobby/.gemini/antigravity/brain/ae179a51-be22-4e85-a29c-2de56934add8/scratch/vids/clip_scoop_soil.mp4, target=./storage/local_videos/cli-material-a74956c477434115ab6df14d849aebd8.mp4
+2026-12-06 01:38:04 | INFO | "./cli.py:1772": _prepare_cli_materials - copied CLI local material into managed storage: source=/home/bobby/.gemini/antigravity/brain/ae179a51-be22-4e85-a29c-2de56934add8/scratch/vids/clip_plant_succulent.mp4, target=./storage/local_videos/cli-material-50491bee0f0b4e7392f6ebe31ec6b65a.mp4
+2026-12-06 01:38:04 | INFO | "./cli.py:1772": _prepare_cli_materials - copied CLI local material into managed storage: source=/home/bobby/.gemini/antigravity/brain/ae179a51-be22-4e85-a29c-2de56934add8/scratch/vids/clip_top_stones.mp4, target=./storage/local_videos/cli-material-0e632e3d280b440e95cf1ef9a57b2e68.mp4
+2026-12-06 01:38:04 | INFO | "./cli.py:1772": _prepare_cli_materials - copied CLI local material into managed storage: source=/home/bobby/.gemini/antigravity/brain/ae179a51-be22-4e85-a29c-2de56934add8/scratch/vids/clip_mist_water.mp4, target=./storage/local_videos/cli-material-f942790601574d70b6783cfe412a1584.mp4
+2026-12-06 01:38:04 | INFO | "./cli.py:1772": _prepare_cli_materials - copied CLI local material into managed storage: source=/home/bobby/.gemini/antigravity/brain/ae179a51-be22-4e85-a29c-2de56934add8/scratch/vids/clip_finished_smile.mp4, target=./storage/local_videos/cli-material-8d6fc088f417401d9ea99e9dedb6fdb3.mp4
+2026-12-06 01:38:04 | INFO | "./cli.py:1904": run_cli - start CLI task: task_id=c5bf87d0-2b22-4485-bd80-9d05bd4d7101, stop_at=video
+2026-12-06 01:38:04 | INFO | "./app/services/task.py:1999": _run_pipeline - start task: c5bf87d0-2b22-4485-bd80-9d05bd4d7101, stop_at: video
+2026-12-06 01:38:04 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=preparing, provider=, remote_id=, elapsed=0s
+2026-12-06 01:38:04 | INFO | "./app/utils/utils.py:243": check_ffmpeg_ready - ffmpeg check passed, using: /usr/bin/ffmpeg
+2026-12-06 01:38:04 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=script, provider=, remote_id=, elapsed=0s
+2026-12-06 01:38:04 | INFO | "./app/services/task.py:500": generate_script - 
+
+## generating video script
+2026-12-06 01:38:04 | DEBUG | "./app/services/task.py:511": generate_script - video script: 
+Turn an empty glass jar into a lush desk terrarium in under three minutes. You only need a clear glass jar, smooth river pebbles, activated charcoal, cactus soil, and a small succulent.
+
+Start by pouring two inches of clean river pebbles into the bottom of the jar for drainage. Next, sprinkle a thin layer of activated charcoal to prevent mold, then add three inches of gritty cactus soil.
+
+Dig a small well in the center, tuck your succulent gently inside, and press the soil lightly around the roots. Finish by arranging decorative white stones and a touch of moss around the base.
+
+Give it a light mist once a week, keep the top open so it breathes, and place it in bright indirect sunlight for a fresh mini garden right on your desk.
+2026-12-06 01:38:04 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=terms, provider=, remote_id=, elapsed=0s
+2026-12-06 01:38:04 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=audio, provider=, remote_id=, elapsed=0s
+2026-12-06 01:38:04 | INFO | "./app/services/task.py:796": generate_audio - 
+
+## generating audio
+2026-12-06 01:38:04 | INFO | "./app/services/task.py:830": generate_audio - no custom audio file provided, using TTS to generate audio.
+2026-12-06 01:38:04 | INFO | "./app/services/voice.py:1745": azure_tts_v1 - start, voice name: en-US-EmmaNeural, try: 1
+2026-12-06 01:38:13 | INFO | "./app/services/voice.py:1789": azure_tts_v1 - completed, output file: ./storage/tasks/c5bf87d0-2b22-4485-bd80-9d05bd4d7101/audio.mp3
+2026-12-06 01:38:13 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=subtitle, provider=, remote_id=, elapsed=0s
+2026-12-06 01:38:13 | INFO | "./app/services/task.py:887": generate_subtitle - 
+
+## generating subtitle
+2026-12-06 01:38:13 | INFO | "./app/services/task.py:893": generate_subtitle - 
+
+## generating subtitle, provider: edge
+2026-12-06 01:38:13 | INFO | "./app/services/voice.py:3728": _write_subtitle_items - completed, subtitle file created: ./storage/tasks/c5bf87d0-2b22-4485-bd80-9d05bd4d7101/.subtitle-4zmx0zr7.srt, duration: 38.895
+2026-12-06 01:38:13 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=materials, provider=, remote_id=, elapsed=0s
+2026-12-06 01:38:13 | INFO | "./app/services/task.py:966": get_video_materials - 
+
+## preprocess local materials
+2026-12-06 01:38:13 | INFO | "./app/services/video.py:2747": preprocess_video - processing image: ./storage/local_videos/cli-material-be1f68587aa94c82aed697205e7bdf90.jpg
+2026-12-06 01:38:13 | DEBUG | "./app/services/video.py:2566": _render_image_zoom_video_ffmpeg - rendering ken burns clip with ffmpeg zoompan: image=./storage/local_videos/cli-material-be1f68587aa94c82aed697205e7bdf90.jpg, size=768x1376, frames=120, amount=1.120
+2026-12-06 01:38:15 | SUCCESS | "./app/services/video.py:2755": preprocess_video - image processed: ./storage/local_videos/cli-material-be1f68587aa94c82aed697205e7bdf90.jpg.zoom-4.mp4
+2026-12-06 01:38:15 | INFO | "./app/services/video.py:2747": preprocess_video - processing image: ./storage/local_videos/cli-material-880beb6ce29544be96ff90de4639f2a6.jpg
+2026-12-06 01:38:15 | DEBUG | "./app/services/video.py:2566": _render_image_zoom_video_ffmpeg - rendering ken burns clip with ffmpeg zoompan: image=./storage/local_videos/cli-material-880beb6ce29544be96ff90de4639f2a6.jpg, size=768x1376, frames=120, amount=1.120
+2026-12-06 01:38:17 | SUCCESS | "./app/services/video.py:2755": preprocess_video - image processed: ./storage/local_videos/cli-material-880beb6ce29544be96ff90de4639f2a6.jpg.zoom-4.mp4
+2026-12-06 01:38:17 | INFO | "./app/services/video.py:2747": preprocess_video - processing image: ./storage/local_videos/cli-material-158b36ec81154929980b6a1df85f1c04.jpg
+2026-12-06 01:38:17 | DEBUG | "./app/services/video.py:2566": _render_image_zoom_video_ffmpeg - rendering ken burns clip with ffmpeg zoompan: image=./storage/local_videos/cli-material-158b36ec81154929980b6a1df85f1c04.jpg, size=768x1376, frames=120, amount=1.120
+2026-12-06 01:38:18 | SUCCESS | "./app/services/video.py:2755": preprocess_video - image processed: ./storage/local_videos/cli-material-158b36ec81154929980b6a1df85f1c04.jpg.zoom-4.mp4
+2026-12-06 01:38:20 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=rendering, provider=, remote_id=, elapsed=0s
+2026-12-06 01:38:20 | INFO | "./app/services/task.py:1401": generate_final_videos - 
+
+## combining video: 1 => ./storage/tasks/c5bf87d0-2b22-4485-bd80-9d05bd4d7101/combined-1.mp4
+2026-12-06 01:38:20 | INFO | "./app/services/video.py:1307": combine_videos - audio duration: 39.24 seconds
+2026-12-06 01:38:20 | INFO | "./app/services/video.py:1308": combine_videos - maximum clip duration: 4 seconds
+2026-12-06 01:38:20 | INFO | "./app/services/video.py:1321": combine_videos - required video duration: 39.34 seconds (audio duration + 0.10s safety margin)
+2026-12-06 01:38:23 | DEBUG | "./app/services/video.py:1435": combine_videos - total subclipped items: 15
+2026-12-06 01:38:23 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 1: 768x1376, source: cli-material-be1f68587aa94c82aed697205e7bdf90.jpg.zoom-4.mp4
+2026-12-06 01:38:23 | DEBUG | "./app/services/video.py:1465": process_one_clip - resizing clip, source: 768x1376, ratio: 0.56, target: 1080x1920, ratio: 0.56, fit_mode: cover
+2026-12-06 01:38:37 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 2: 1080x2048, source: cli-material-03e094c60b7f44e49782b1adcca7c324.mp4
+2026-12-06 01:38:37 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 1: 4.0 of 39.3s covered
+2026-12-06 01:38:38 | DEBUG | "./app/services/video.py:1465": process_one_clip - resizing clip, source: 1080x2048, ratio: 0.53, target: 1080x1920, ratio: 0.56, fit_mode: cover
+2026-12-06 01:38:46 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 3: 768x1376, source: cli-material-880beb6ce29544be96ff90de4639f2a6.jpg.zoom-4.mp4
+2026-12-06 01:38:46 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 2: 8.0 of 39.3s covered
+2026-12-06 01:38:46 | DEBUG | "./app/services/video.py:1465": process_one_clip - resizing clip, source: 768x1376, ratio: 0.56, target: 1080x1920, ratio: 0.56, fit_mode: cover
+2026-12-06 01:38:58 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 4: 768x1376, source: cli-material-158b36ec81154929980b6a1df85f1c04.jpg.zoom-4.mp4
+2026-12-06 01:38:58 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 3: 12.0 of 39.3s covered
+2026-12-06 01:38:58 | DEBUG | "./app/services/video.py:1465": process_one_clip - resizing clip, source: 768x1376, ratio: 0.56, target: 1080x1920, ratio: 0.56, fit_mode: cover
+2026-12-06 01:39:09 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 5: 1080x1920, source: cli-material-a74956c477434115ab6df14d849aebd8.mp4
+2026-12-06 01:39:09 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 4: 16.0 of 39.3s covered
+2026-12-06 01:39:15 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 6: 1080x2048, source: cli-material-50491bee0f0b4e7392f6ebe31ec6b65a.mp4
+2026-12-06 01:39:15 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 5: 20.0 of 39.3s covered
+2026-12-06 01:39:15 | DEBUG | "./app/services/video.py:1465": process_one_clip - resizing clip, source: 1080x2048, ratio: 0.53, target: 1080x1920, ratio: 0.56, fit_mode: cover
+2026-12-06 01:39:21 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 7: 1080x2048, source: cli-material-0e632e3d280b440e95cf1ef9a57b2e68.mp4
+2026-12-06 01:39:21 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 6: 24.0 of 39.3s covered
+2026-12-06 01:39:22 | DEBUG | "./app/services/video.py:1465": process_one_clip - resizing clip, source: 1080x2048, ratio: 0.53, target: 1080x1920, ratio: 0.56, fit_mode: cover
+2026-12-06 01:39:28 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 8: 1080x1920, source: cli-material-f942790601574d70b6783cfe412a1584.mp4
+2026-12-06 01:39:28 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 7: 28.0 of 39.3s covered
+2026-12-06 01:39:34 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 9: 1080x2048, source: cli-material-8d6fc088f417401d9ea99e9dedb6fdb3.mp4
+2026-12-06 01:39:34 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 8: 32.0 of 39.3s covered
+2026-12-06 01:39:34 | DEBUG | "./app/services/video.py:1465": process_one_clip - resizing clip, source: 1080x2048, ratio: 0.53, target: 1080x1920, ratio: 0.56, fit_mode: cover
+2026-12-06 01:39:41 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 10: 1080x2048, source: cli-material-03e094c60b7f44e49782b1adcca7c324.mp4
+2026-12-06 01:39:41 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 9: 36.0 of 39.3s covered
+2026-12-06 01:39:42 | DEBUG | "./app/services/video.py:1465": process_one_clip - resizing clip, source: 1080x2048, ratio: 0.53, target: 1080x1920, ratio: 0.56, fit_mode: cover
+2026-12-06 01:39:44 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 11: 1080x1920, source: cli-material-a74956c477434115ab6df14d849aebd8.mp4
+2026-12-06 01:39:44 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 10: 36.7 of 39.3s covered
+2026-12-06 01:39:47 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 12: 1080x2048, source: cli-material-50491bee0f0b4e7392f6ebe31ec6b65a.mp4
+2026-12-06 01:39:47 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 11: 37.3 of 39.3s covered
+2026-12-06 01:39:48 | DEBUG | "./app/services/video.py:1465": process_one_clip - resizing clip, source: 1080x2048, ratio: 0.53, target: 1080x1920, ratio: 0.56, fit_mode: cover
+2026-12-06 01:39:49 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 13: 1080x2048, source: cli-material-0e632e3d280b440e95cf1ef9a57b2e68.mp4
+2026-12-06 01:39:49 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 12: 37.8 of 39.3s covered
+2026-12-06 01:39:50 | DEBUG | "./app/services/video.py:1465": process_one_clip - resizing clip, source: 1080x2048, ratio: 0.53, target: 1080x1920, ratio: 0.56, fit_mode: cover
+2026-12-06 01:39:52 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 14: 1080x1920, source: cli-material-f942790601574d70b6783cfe412a1584.mp4
+2026-12-06 01:39:52 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 13: 38.5 of 39.3s covered
+2026-12-06 01:39:55 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 15: 1080x2048, source: cli-material-8d6fc088f417401d9ea99e9dedb6fdb3.mp4
+2026-12-06 01:39:55 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 14: 39.1 of 39.3s covered
+2026-12-06 01:39:55 | DEBUG | "./app/services/video.py:1465": process_one_clip - resizing clip, source: 1080x2048, ratio: 0.53, target: 1080x1920, ratio: 0.56, fit_mode: cover
+2026-12-06 01:39:57 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 15: 39.6 of 39.3s covered
+2026-12-06 01:39:57 | INFO | "./app/services/video.py:1669": combine_videos - starting clip merging process
+2026-12-06 01:39:57 | INFO | "./app/services/video.py:1677": combine_videos - concatenating 15 clips with ffmpeg
+2026-12-06 01:40:27 | INFO | "./app/services/video.py:596": log_heartbeat - ffmpeg concat still running: elapsed=30s, output size: 4.50 MB
+2026-12-06 01:40:57 | INFO | "./app/services/video.py:596": log_heartbeat - ffmpeg concat still running: elapsed=60s, output size: 10.25 MB
+2026-12-06 01:41:03 | INFO | "./app/services/video.py:1699": combine_videos - video combining completed
+2026-12-06 01:41:03 | INFO | "./app/services/task.py:1496": generate_final_videos - 
+
+## generating video: 1 => ./storage/tasks/c5bf87d0-2b22-4485-bd80-9d05bd4d7101/final-1.mp4
+2026-12-06 01:41:03 | INFO | "./app/services/video.py:2034": generate_video - generating video: 1080 x 1920
+2026-12-06 01:41:03 | INFO | "./app/services/video.py:2035": generate_video -   ① video: ./storage/tasks/c5bf87d0-2b22-4485-bd80-9d05bd4d7101/combined-1.mp4
+2026-12-06 01:41:03 | INFO | "./app/services/video.py:2036": generate_video -   ② audio: ./storage/tasks/c5bf87d0-2b22-4485-bd80-9d05bd4d7101/audio.mp3
+2026-12-06 01:41:03 | INFO | "./app/services/video.py:2037": generate_video -   ③ subtitle: ./storage/tasks/c5bf87d0-2b22-4485-bd80-9d05bd4d7101/subtitle.srt
+2026-12-06 01:41:03 | INFO | "./app/services/video.py:2038": generate_video -   ④ output: ./storage/tasks/c5bf87d0-2b22-4485-bd80-9d05bd4d7101/final-1.mp4
+2026-12-06 01:41:03 | INFO | "./app/services/video.py:2058": generate_video -   ⑤ font: ./resource/fonts/BeVietnamPro-Bold.ttf
+2026-12-06 01:41:33 | INFO | "./app/services/video.py:546": log_heartbeat - final video render still running: elapsed=30s
+2026-12-06 01:42:03 | INFO | "./app/services/video.py:546": log_heartbeat - final video render still running: elapsed=60s
+2026-12-06 01:42:27 | SUCCESS | "./app/services/task.py:2496": _run_pipeline - task c5bf87d0-2b22-4485-bd80-9d05bd4d7101 finished, generated 1 videos.
+{"task_id": "c5bf87d0-2b22-4485-bd80-9d05bd4d7101", "result": {"videos": ["/home/bobby/projects/MoneyPrinterTurbo/storage/tasks/c5bf87d0-2b22-4485-bd80-9d05bd4d7101/final-1.mp4"], "combined_videos": ["/home/bobby/projects/MoneyPrinterTurbo/storage/tasks/c5bf87d0-2b22-4485-bd80-9d05bd4d7101/combined-1.mp4"], "script": "Turn an empty glass jar into a lush desk terrarium in under three minutes. You only need a clear glass jar, smooth river pebbles, activated charcoal, cactus soil, and a small succulent.\n\nStart by pouring two inches of clean river pebbles into the bottom of the jar for drainage. Next, sprinkle a thin layer of activated charcoal to prevent mold, then add three inches of gritty cactus soil.\n\nDig a small well in the center, tuck your succulent gently inside, and press the soil lightly around the roots. Finish by arranging decorative white stones and a touch of moss around the base.\n\nGive it a light mist once a week, keep the top open so it breathes, and place it in bright indirect sunlight for a fresh mini garden right on your desk.", "terms": "", "audio_file": "/home/bobby/projects/MoneyPrinterTurbo/storage/tasks/c5bf87d0-2b22-4485-bd80-9d05bd4d7101/audio.mp3", "audio_duration": 40, "subtitle_path": "/home/bobby/projects/MoneyPrinterTurbo/storage/tasks/c5bf87d0-2b22-4485-bd80-9d05bd4d7101/subtitle.srt", "materials": ["/home/bobby/projects/MoneyPrinterTurbo/storage/local_videos/cli-material-be1f68587aa94c82aed697205e7bdf90.jpg.zoom-4.mp4", "/home/bobby/projects/MoneyPrinterTurbo/storage/local_videos/cli-material-03e094c60b7f44e49782b1adcca7c324.mp4", "/home/bobby/projects/MoneyPrinterTurbo/storage/local_videos/cli-material-880beb6ce29544be96ff90de4639f2a6.jpg.zoom-4.mp4", "/home/bobby/projects/MoneyPrinterTurbo/storage/local_videos/cli-material-158b36ec81154929980b6a1df85f1c04.jpg.zoom-4.mp4", "/home/bobby/projects/MoneyPrinterTurbo/storage/local_videos/cli-material-a74956c477434115ab6df14d849aebd8.mp4", "/home/bobby/projects/MoneyPrinterTurbo/storage/local_videos/cli-material-50491bee0f0b4e7392f6ebe31ec6b65a.mp4", "/home/bobby/projects/MoneyPrinterTurbo/storage/local_videos/cli-material-0e632e3d280b440e95cf1ef9a57b2e68.mp4", "/home/bobby/projects/MoneyPrinterTurbo/storage/local_videos/cli-material-f942790601574d70b6783cfe412a1584.mp4", "/home/bobby/projects/MoneyPrinterTurbo/storage/local_videos/cli-material-8d6fc088f417401d9ea99e9dedb6fdb3.mp4"], "cross_post_state": null, "cross_post_results": null, "cross_post_error": null, "cross_post_owner": null, "warnings": null, "twelvelabs_review": null}}

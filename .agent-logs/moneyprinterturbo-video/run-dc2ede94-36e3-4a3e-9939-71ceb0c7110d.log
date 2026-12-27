@@ -1,0 +1,153 @@
+2026-12-06 04:32:56.260 | INFO     | app.config.config:load_config:571 - load config from file: /home/bobby/projects/MoneyPrinterTurbo/config.toml
+2026-12-06 04:32:56.262 | INFO     | app.config.config:<module>:729 - MoneyPrinterTurbo v1.3.11
+2026-12-06 04:32:57 | INFO | "./cli.py:1904": run_cli - start CLI task: task_id=dc2ede94-36e3-4a3e-9939-71ceb0c7110d, stop_at=video
+2026-12-06 04:32:57 | INFO | "./app/services/task.py:1999": _run_pipeline - start task: dc2ede94-36e3-4a3e-9939-71ceb0c7110d, stop_at: video
+2026-12-06 04:32:57 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=preparing, provider=, remote_id=, elapsed=0s
+2026-12-06 04:32:57 | INFO | "./app/utils/utils.py:243": check_ffmpeg_ready - ffmpeg check passed, using: /usr/bin/ffmpeg
+2026-12-06 04:32:57 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=script, provider=, remote_id=, elapsed=0s
+2026-12-06 04:32:57 | INFO | "./app/services/task.py:500": generate_script - 
+
+## generating video script
+2026-12-06 04:32:57 | DEBUG | "./app/services/task.py:511": generate_script - video script: 
+Before you throw out that empty jar, turn it into a cozy holiday lantern. Start with a clean, dry glass jar. Remove the label and check for chips or cracks. Wrap twine around the neck and tie a simple bow. Add a paper snowflake to the outside with removable craft glue. Let everything dry completely. Now place a battery powered LED tea light inside. Skip real flames, especially near paper and twine. Switch it on, dim the room, and enjoy your handmade glow. One rescued jar, one simple holiday upgrade. Save this idea for your next craft night.
+2026-12-06 04:32:57 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=terms, provider=, remote_id=, elapsed=0s
+2026-12-06 04:32:57 | INFO | "./app/services/task.py:533": generate_terms - 
+
+## generating video terms
+2026-12-06 04:32:57 | DEBUG | "./app/services/task.py:585": generate_terms - video terms: [
+    "mason jar craft",
+    "christmas decorations",
+    "glass jar candle"
+]
+2026-12-06 04:32:57 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=audio, provider=, remote_id=, elapsed=0s
+2026-12-06 04:32:57 | INFO | "./app/services/task.py:796": generate_audio - 
+
+## generating audio
+2026-12-06 04:32:57 | INFO | "./app/services/task.py:830": generate_audio - no custom audio file provided, using TTS to generate audio.
+2026-12-06 04:32:57 | INFO | "./app/services/voice.py:1745": azure_tts_v1 - start, voice name: en-US-JennyNeural, try: 1
+2026-12-06 04:33:02 | INFO | "./app/services/voice.py:1789": azure_tts_v1 - completed, output file: ./storage/tasks/dc2ede94-36e3-4a3e-9939-71ceb0c7110d/audio.mp3
+2026-12-06 04:33:02 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=subtitle, provider=, remote_id=, elapsed=0s
+2026-12-06 04:33:02 | INFO | "./app/services/task.py:887": generate_subtitle - 
+
+## generating subtitle
+2026-12-06 04:33:02 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=materials, provider=, remote_id=, elapsed=0s
+2026-12-06 04:33:02 | INFO | "./app/services/task.py:1043": get_video_materials - 
+
+## downloading videos from pexels
+2026-12-06 04:33:02 | INFO | "./app/services/material.py:440": search_videos_pexels - searching videos on pexels: term='mason jar craft'
+2026-12-06 04:33:03 | INFO | "./app/services/material.py:3159": _search_terms_in_parallel - found 20 videos for 'mason jar craft'
+2026-12-06 04:33:03 | INFO | "./app/services/material.py:440": search_videos_pexels - searching videos on pexels: term='christmas decorations'
+2026-12-06 04:33:04 | INFO | "./app/services/material.py:3159": _search_terms_in_parallel - found 20 videos for 'christmas decorations'
+2026-12-06 04:33:04 | INFO | "./app/services/material.py:440": search_videos_pexels - searching videos on pexels: term='glass jar candle'
+2026-12-06 04:33:05 | INFO | "./app/services/material.py:3159": _search_terms_in_parallel - found 20 videos for 'glass jar candle'
+2026-12-06 04:33:05 | INFO | "./app/services/material.py:3740": download_videos - found total videos: 57, required duration: 51 seconds, found duration: 809.0 seconds
+2026-12-06 04:33:05 | INFO | "./app/services/material.py:3773": download_videos - downloading pexels video: asset_id=35715548
+2026-12-06 04:33:05 | INFO | "./app/services/material.py:3773": download_videos - downloading pexels video: asset_id=6098628
+2026-12-06 04:33:05 | INFO | "./app/services/material.py:3773": download_videos - downloading pexels video: asset_id=6748680
+2026-12-06 04:33:05 | INFO | "./app/services/material.py:3773": download_videos - downloading pexels video: asset_id=9939241
+2026-12-06 04:33:05 | INFO | "./app/services/material.py:3773": download_videos - downloading pexels video: asset_id=8107729
+2026-12-06 04:33:05 | INFO | "./app/services/material.py:3773": download_videos - downloading pexels video: asset_id=35013682
+2026-12-06 04:33:05 | INFO | "./app/services/material.py:3773": download_videos - downloading pexels video: asset_id=34848587
+2026-12-06 04:33:05 | INFO | "./app/services/material.py:3773": download_videos - downloading pexels video: asset_id=8139422
+2026-12-06 04:33:05 | INFO | "./app/services/material.py:3773": download_videos - downloading pexels video: asset_id=6274196
+2026-12-06 04:33:05 | INFO | "./app/services/material.py:3773": download_videos - downloading pexels video: asset_id=36655087
+2026-12-06 04:33:05 | INFO | "./app/services/material.py:3773": download_videos - downloading pexels video: asset_id=6343763
+2026-12-06 04:33:05 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=downloading, provider=, remote_id=, elapsed=2s
+2026-12-06 04:33:15 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=verifying, provider=, remote_id=, elapsed=12s
+2026-12-06 04:33:16 | INFO | "./app/services/material.py:3217": _report_material_downloaded - downloaded material 1/11: vid-6b8ee5a161f625e2e3456c859a3e0075.mp4 (26.7 MB)
+2026-12-06 04:33:16 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=downloading, provider=, remote_id=, elapsed=13s
+2026-12-06 04:33:17 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=verifying, provider=, remote_id=, elapsed=14s
+2026-12-06 04:33:18 | INFO | "./app/services/material.py:3217": _report_material_downloaded - downloaded material 2/11: vid-1fde3330e48c22d75b0dbee570fdf163.mp4 (4.8 MB)
+2026-12-06 04:33:18 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=downloading, provider=, remote_id=, elapsed=15s
+2026-12-06 04:33:19 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=verifying, provider=, remote_id=, elapsed=16s
+2026-12-06 04:33:20 | INFO | "./app/services/material.py:3217": _report_material_downloaded - downloaded material 3/11: vid-4375362f19b8eac5ff7233a520fd15c1.mp4 (3.8 MB)
+2026-12-06 04:33:20 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=downloading, provider=, remote_id=, elapsed=17s
+2026-12-06 04:33:22 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=verifying, provider=, remote_id=, elapsed=19s
+2026-12-06 04:33:22 | INFO | "./app/services/material.py:3217": _report_material_downloaded - downloaded material 4/11: vid-b173837d920c8b69a91c6aa7c5822316.mp4 (4.3 MB)
+2026-12-06 04:33:22 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=downloading, provider=, remote_id=, elapsed=19s
+2026-12-06 04:33:23 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=verifying, provider=, remote_id=, elapsed=20s
+2026-12-06 04:33:24 | INFO | "./app/services/material.py:3217": _report_material_downloaded - downloaded material 5/11: vid-e2c1af4a4019ae2e43c5e98b096d7429.mp4 (2.7 MB)
+2026-12-06 04:33:24 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=downloading, provider=, remote_id=, elapsed=21s
+2026-12-06 04:33:29 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=verifying, provider=, remote_id=, elapsed=26s
+2026-12-06 04:33:30 | INFO | "./app/services/material.py:3217": _report_material_downloaded - downloaded material 6/11: vid-f0ec15288ae60ececda07bbd3af46fa9.mp4 (24.3 MB)
+2026-12-06 04:33:30 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=downloading, provider=, remote_id=, elapsed=28s
+2026-12-06 04:33:33 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=verifying, provider=, remote_id=, elapsed=30s
+2026-12-06 04:33:33 | INFO | "./app/services/material.py:3217": _report_material_downloaded - downloaded material 7/11: vid-27e25e646b4b1f339f70adc150fa89e5.mp4 (18.9 MB)
+2026-12-06 04:33:33 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=downloading, provider=, remote_id=, elapsed=31s
+2026-12-06 04:33:35 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=verifying, provider=, remote_id=, elapsed=32s
+2026-12-06 04:33:35 | INFO | "./app/services/material.py:3217": _report_material_downloaded - downloaded material 8/11: vid-40b2b182a28a473233f48c9569609a25.mp4 (4.3 MB)
+2026-12-06 04:33:35 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=downloading, provider=, remote_id=, elapsed=33s
+2026-12-06 04:33:53 | INFO | "./app/services/material.py:1489": save_video - downloading video vid-c9b16ffde03acd989af24856e2328f39.mp4: 5.0 of 7.2 MB (69%), 0.29 MB/s
+2026-12-06 04:34:04 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=verifying, provider=, remote_id=, elapsed=61s
+2026-12-06 04:34:05 | INFO | "./app/services/material.py:3217": _report_material_downloaded - downloaded material 9/11: vid-c9b16ffde03acd989af24856e2328f39.mp4 (7.2 MB)
+2026-12-06 04:34:05 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=downloading, provider=, remote_id=, elapsed=62s
+2026-12-06 04:34:07 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=verifying, provider=, remote_id=, elapsed=64s
+2026-12-06 04:34:08 | INFO | "./app/services/material.py:3217": _report_material_downloaded - downloaded material 10/11: vid-0d60a23e1bf82100c1803bd28a84610a.mp4 (11.9 MB)
+2026-12-06 04:34:08 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=downloading, provider=, remote_id=, elapsed=65s
+2026-12-06 04:34:09 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=verifying, provider=, remote_id=, elapsed=66s
+2026-12-06 04:34:10 | INFO | "./app/services/material.py:3217": _report_material_downloaded - downloaded material 11/11: vid-e17abae0e983cf2c08b308955504cc88.mp4 (2.8 MB)
+2026-12-06 04:34:10 | INFO | "./app/services/material.py:3788": download_videos - video saved: ./storage/cache_videos/vid-6b8ee5a161f625e2e3456c859a3e0075.mp4
+2026-12-06 04:34:10 | INFO | "./app/services/material.py:3788": download_videos - video saved: ./storage/cache_videos/vid-1fde3330e48c22d75b0dbee570fdf163.mp4
+2026-12-06 04:34:10 | INFO | "./app/services/material.py:3788": download_videos - video saved: ./storage/cache_videos/vid-4375362f19b8eac5ff7233a520fd15c1.mp4
+2026-12-06 04:34:10 | INFO | "./app/services/material.py:3788": download_videos - video saved: ./storage/cache_videos/vid-b173837d920c8b69a91c6aa7c5822316.mp4
+2026-12-06 04:34:10 | INFO | "./app/services/material.py:3788": download_videos - video saved: ./storage/cache_videos/vid-e2c1af4a4019ae2e43c5e98b096d7429.mp4
+2026-12-06 04:34:10 | INFO | "./app/services/material.py:3788": download_videos - video saved: ./storage/cache_videos/vid-f0ec15288ae60ececda07bbd3af46fa9.mp4
+2026-12-06 04:34:10 | INFO | "./app/services/material.py:3788": download_videos - video saved: ./storage/cache_videos/vid-27e25e646b4b1f339f70adc150fa89e5.mp4
+2026-12-06 04:34:10 | INFO | "./app/services/material.py:3788": download_videos - video saved: ./storage/cache_videos/vid-40b2b182a28a473233f48c9569609a25.mp4
+2026-12-06 04:34:10 | INFO | "./app/services/material.py:3788": download_videos - video saved: ./storage/cache_videos/vid-c9b16ffde03acd989af24856e2328f39.mp4
+2026-12-06 04:34:10 | INFO | "./app/services/material.py:3788": download_videos - video saved: ./storage/cache_videos/vid-0d60a23e1bf82100c1803bd28a84610a.mp4
+2026-12-06 04:34:10 | INFO | "./app/services/material.py:3788": download_videos - video saved: ./storage/cache_videos/vid-e17abae0e983cf2c08b308955504cc88.mp4
+2026-12-06 04:34:10 | INFO | "./app/services/material.py:3805": download_videos - total duration of downloaded videos: 55.0 seconds, skip downloading more
+2026-12-06 04:34:10 | SUCCESS | "./app/services/material.py:3815": download_videos - downloaded 11 videos
+2026-12-06 04:34:10 | INFO | "./app/services/material.py:211": _persist_material_sources - saved material source records: task_id=dc2ede94-36e3-4a3e-9939-71ceb0c7110d, count=11
+2026-12-06 04:34:10 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=rendering, provider=, remote_id=, elapsed=0s
+2026-12-06 04:34:10 | INFO | "./app/services/task.py:1401": generate_final_videos - 
+
+## combining video: 1 => ./storage/tasks/dc2ede94-36e3-4a3e-9939-71ceb0c7110d/combined-1.mp4
+2026-12-06 04:34:10 | INFO | "./app/services/video.py:1307": combine_videos - audio duration: 50.45 seconds
+2026-12-06 04:34:10 | INFO | "./app/services/video.py:1308": combine_videos - maximum clip duration: 5 seconds
+2026-12-06 04:34:10 | INFO | "./app/services/video.py:1321": combine_videos - required video duration: 50.55 seconds (audio duration + 0.10s safety margin)
+2026-12-06 04:34:10 | INFO | "./app/services/video.py:1332": combine_videos - clip playback speed: 0.85x
+2026-12-06 04:34:13 | INFO | "./app/services/video.py:303": _prioritize_unique_source_clips - prioritized unique video materials, sources: 11, primary clips: 11, fallback clips: 24
+2026-12-06 04:34:13 | DEBUG | "./app/services/video.py:1435": combine_videos - total subclipped items: 35
+2026-12-06 04:34:13 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 1: 1080x1920, source: vid-f0ec15288ae60ececda07bbd3af46fa9.mp4
+2026-12-06 04:34:17 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 2: 1080x1920, source: vid-27e25e646b4b1f339f70adc150fa89e5.mp4
+2026-12-06 04:34:17 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 1: 5.0 of 50.6s covered
+2026-12-06 04:34:20 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 3: 1080x1920, source: vid-1fde3330e48c22d75b0dbee570fdf163.mp4
+2026-12-06 04:34:20 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 2: 10.0 of 50.6s covered
+2026-12-06 04:34:23 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 4: 1080x2048, source: vid-e17abae0e983cf2c08b308955504cc88.mp4
+2026-12-06 04:34:23 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 3: 15.0 of 50.6s covered
+2026-12-06 04:34:23 | DEBUG | "./app/services/video.py:1465": process_one_clip - resizing clip, source: 1080x2048, ratio: 0.53, target: 1080x1920, ratio: 0.56, fit_mode: cover
+2026-12-06 04:34:27 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 5: 1080x1920, source: vid-6b8ee5a161f625e2e3456c859a3e0075.mp4
+2026-12-06 04:34:27 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 4: 20.0 of 50.6s covered
+2026-12-06 04:34:30 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 6: 1080x2048, source: vid-e2c1af4a4019ae2e43c5e98b096d7429.mp4
+2026-12-06 04:34:30 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 5: 25.0 of 50.6s covered
+2026-12-06 04:34:30 | DEBUG | "./app/services/video.py:1465": process_one_clip - resizing clip, source: 1080x2048, ratio: 0.53, target: 1080x1920, ratio: 0.56, fit_mode: cover
+2026-12-06 04:34:34 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 7: 1080x1920, source: vid-40b2b182a28a473233f48c9569609a25.mp4
+2026-12-06 04:34:34 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 6: 30.0 of 50.6s covered
+2026-12-06 04:34:37 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 8: 1080x1920, source: vid-0d60a23e1bf82100c1803bd28a84610a.mp4
+2026-12-06 04:34:37 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 7: 35.0 of 50.6s covered
+2026-12-06 04:34:40 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 9: 1080x2048, source: vid-c9b16ffde03acd989af24856e2328f39.mp4
+2026-12-06 04:34:40 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 8: 40.0 of 50.6s covered
+2026-12-06 04:34:40 | DEBUG | "./app/services/video.py:1465": process_one_clip - resizing clip, source: 1080x2048, ratio: 0.53, target: 1080x1920, ratio: 0.56, fit_mode: cover
+2026-12-06 04:34:46 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 10: 1080x1920, source: vid-4375362f19b8eac5ff7233a520fd15c1.mp4
+2026-12-06 04:34:46 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 9: 45.0 of 50.6s covered
+2026-12-06 04:34:49 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 11: 720x1280, source: vid-b173837d920c8b69a91c6aa7c5822316.mp4
+2026-12-06 04:34:49 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 10: 50.0 of 50.6s covered
+2026-12-06 04:34:49 | DEBUG | "./app/services/video.py:1465": process_one_clip - resizing clip, source: 720x1280, ratio: 0.56, target: 1080x1920, ratio: 0.56, fit_mode: cover
+2026-12-06 04:34:56 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 11: 55.0 of 50.6s covered
+2026-12-06 04:34:56 | INFO | "./app/services/video.py:1669": combine_videos - starting clip merging process
+2026-12-06 04:34:56 | INFO | "./app/services/video.py:1677": combine_videos - concatenating 11 clips with ffmpeg
+2026-12-06 04:35:26 | INFO | "./app/services/video.py:596": log_heartbeat - ffmpeg concat still running: elapsed=30s, output size: 20.00 MB
+2026-12-06 04:35:47 | INFO | "./app/services/video.py:1699": combine_videos - video combining completed
+2026-12-06 04:35:47 | INFO | "./app/services/task.py:1496": generate_final_videos - 
+
+## generating video: 1 => ./storage/tasks/dc2ede94-36e3-4a3e-9939-71ceb0c7110d/final-1.mp4
+2026-12-06 04:35:47 | INFO | "./app/services/video.py:2034": generate_video - generating video: 1080 x 1920
+2026-12-06 04:35:47 | INFO | "./app/services/video.py:2035": generate_video -   ① video: ./storage/tasks/dc2ede94-36e3-4a3e-9939-71ceb0c7110d/combined-1.mp4
+2026-12-06 04:35:47 | INFO | "./app/services/video.py:2036": generate_video -   ② audio: ./storage/tasks/dc2ede94-36e3-4a3e-9939-71ceb0c7110d/audio.mp3
+2026-12-06 04:35:47 | INFO | "./app/services/video.py:2037": generate_video -   ③ subtitle: 
+2026-12-06 04:35:47 | INFO | "./app/services/video.py:2038": generate_video -   ④ output: ./storage/tasks/dc2ede94-36e3-4a3e-9939-71ceb0c7110d/final-1.mp4
+2026-12-06 04:36:17 | INFO | "./app/services/video.py:546": log_heartbeat - final video render still running: elapsed=30s
+2026-12-06 04:36:40 | SUCCESS | "./app/services/task.py:2496": _run_pipeline - task dc2ede94-36e3-4a3e-9939-71ceb0c7110d finished, generated 1 videos.
+{"task_id": "dc2ede94-36e3-4a3e-9939-71ceb0c7110d", "result": {"videos": ["/home/bobby/projects/MoneyPrinterTurbo/storage/tasks/dc2ede94-36e3-4a3e-9939-71ceb0c7110d/final-1.mp4"], "combined_videos": ["/home/bobby/projects/MoneyPrinterTurbo/storage/tasks/dc2ede94-36e3-4a3e-9939-71ceb0c7110d/combined-1.mp4"], "script": "Before you throw out that empty jar, turn it into a cozy holiday lantern. Start with a clean, dry glass jar. Remove the label and check for chips or cracks. Wrap twine around the neck and tie a simple bow. Add a paper snowflake to the outside with removable craft glue. Let everything dry completely. Now place a battery powered LED tea light inside. Skip real flames, especially near paper and twine. Switch it on, dim the room, and enjoy your handmade glow. One rescued jar, one simple holiday upgrade. Save this idea for your next craft night.", "terms": ["mason jar craft", "christmas decorations", "glass jar candle"], "audio_file": "/home/bobby/projects/MoneyPrinterTurbo/storage/tasks/dc2ede94-36e3-4a3e-9939-71ceb0c7110d/audio.mp3", "audio_duration": 51, "subtitle_path": "", "materials": ["/home/bobby/projects/MoneyPrinterTurbo/storage/cache_videos/vid-6b8ee5a161f625e2e3456c859a3e0075.mp4", "/home/bobby/projects/MoneyPrinterTurbo/storage/cache_videos/vid-1fde3330e48c22d75b0dbee570fdf163.mp4", "/home/bobby/projects/MoneyPrinterTurbo/storage/cache_videos/vid-4375362f19b8eac5ff7233a520fd15c1.mp4", "/home/bobby/projects/MoneyPrinterTurbo/storage/cache_videos/vid-b173837d920c8b69a91c6aa7c5822316.mp4", "/home/bobby/projects/MoneyPrinterTurbo/storage/cache_videos/vid-e2c1af4a4019ae2e43c5e98b096d7429.mp4", "/home/bobby/projects/MoneyPrinterTurbo/storage/cache_videos/vid-f0ec15288ae60ececda07bbd3af46fa9.mp4", "/home/bobby/projects/MoneyPrinterTurbo/storage/cache_videos/vid-27e25e646b4b1f339f70adc150fa89e5.mp4", "/home/bobby/projects/MoneyPrinterTurbo/storage/cache_videos/vid-40b2b182a28a473233f48c9569609a25.mp4", "/home/bobby/projects/MoneyPrinterTurbo/storage/cache_videos/vid-c9b16ffde03acd989af24856e2328f39.mp4", "/home/bobby/projects/MoneyPrinterTurbo/storage/cache_videos/vid-0d60a23e1bf82100c1803bd28a84610a.mp4", "/home/bobby/projects/MoneyPrinterTurbo/storage/cache_videos/vid-e17abae0e983cf2c08b308955504cc88.mp4"], "cross_post_state": null, "cross_post_results": null, "cross_post_error": null, "cross_post_owner": null, "warnings": null, "twelvelabs_review": null}}

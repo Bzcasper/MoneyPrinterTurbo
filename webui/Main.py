@@ -99,6 +99,9 @@ from webui.access_control import require_login
 from webui.quality_review import render_efficiency_status
 
 require_login()
+from webui.revision_review import render_revision_controls
+
+render_revision_controls()
 render_efficiency_status()
 
 # Streamlit 1.59 会在页面右上角默认展示 Deploy、skills nudge 等平台入口。
@@ -2187,6 +2190,11 @@ def _render_generation_task_snapshot(task_id, task):
         _render_generation_logs(task_id)
         return
 
+    from app.services.reviewed_revision import resolve_reviewed_revision
+
+    task = resolve_reviewed_revision(task_id, task)
+    if task.get("reviewed_revision"):
+        st.caption("Showing the reviewed revision. The original video and review are retained.")
     state = _normalize_task_state(task.get("state"))
     progress = max(0, min(100, int(task.get("progress", 0) or 0)))
     if state == const.TASK_STATE_PROCESSING:
@@ -9276,7 +9284,8 @@ def _render_audio_settings(panel, params):
                 ]
                 saved_fish_model = (
                     config.fish_audio.get("model", "s3-pro-free")
-                    if hasattr(config, "fish_audio") and isinstance(config.fish_audio, dict)
+                    if hasattr(config, "fish_audio")
+                    and isinstance(config.fish_audio, dict)
                     else "s3-pro-free"
                 )
                 if saved_fish_model not in _fish_audio_models:

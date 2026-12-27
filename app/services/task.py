@@ -520,6 +520,7 @@ def generate_script(task_id, params):
 def _materials_follow_script(params) -> bool:
     return (
         params.match_materials_to_script
+        or (params.content_vertical == "type_beat" and params.video_source == "pixabay")
         or video.is_diy_step_mode(params)
         or (
             params.video_source == "firefly"
@@ -1047,6 +1048,8 @@ def get_video_materials(
         )
         if params.video_source == "codex_image":
             generation_options["codex_image_context"] = codex_image_context
+        if params.video_source == "pixabay" and params.content_vertical == "type_beat":
+            generation_options["require_query_match"] = True
         # 顺序匹配模式只在用户显式开启时生效。这里强制素材下载按关键词顺序
         # 轮询，避免某个早期关键词下载太多素材，把后续脚本主题挤出最终时间线。
         scene_options = (
@@ -1206,10 +1209,17 @@ def get_video_materials(
             )
             return None
         if not downloaded_videos:
+            detail = (
+                "; no verified query-matching footage found. Use generated or "
+                "curated local visuals for a specific abstract treatment"
+                if params.video_source == "pixabay"
+                and params.content_vertical == "type_beat"
+                else ""
+            )
             _mark_task_failed(
                 task_id,
                 "materials",
-                f"failed to download video materials from {params.video_source}",
+                f"failed to download video materials from {params.video_source}{detail}",
             )
             return None
         return downloaded_videos
@@ -1484,8 +1494,20 @@ def generate_final_videos(
                 warnings.append({"code": warning_code, "video_index": index})
 
         logger.info(f"\n\n## generating video: {index} => {final_video_path}")
+        from app.services import webgl_effects
+
+        visual_path = combined_video_path
+        use_webgl = beat_mode and params.beat_visual_effects and webgl_effects.enabled()
+        if use_webgl:
+            visual_path = path.join(utils.task_dir(task_id), f"webgl-{index}.mp4")
+            with video._stage_heartbeat("Three.js type-beat effects"):
+                style = webgl_effects.render(
+                    combined_video_path, visual_path, identity=str(task_id),
+                    index=index - 1, bpm=beat_info["bpm"],
+                )
+            logger.info(f"Three.js type-beat video {index}: {style}")
         bgm_mix_succeeded = _render_backend.generate_video(
-            video_path=combined_video_path,
+            video_path=visual_path,
             audio_path=audio_file,
             subtitle_path=subtitle_path,
             output_file=final_video_path,
@@ -1507,8 +1529,11 @@ def generate_final_videos(
                 }
             )
 
-        if beat_mode:
-            video.apply_type_beat_visuals(final_video_path, params, beat_info["bpm"])
+        if beat_mode and (not use_webgl or params.beat_overlay_cards):
+            effect_params = (
+                params.model_copy(update={"beat_visual_effects": False}) if use_webgl else params
+            )
+            video.apply_type_beat_visuals(final_video_path, effect_params, beat_info["bpm"])
 
         final_video_paths.append(final_video_path)
         combined_video_paths.append(combined_video_path)

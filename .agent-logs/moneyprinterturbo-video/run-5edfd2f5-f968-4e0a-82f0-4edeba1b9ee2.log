@@ -1,0 +1,231 @@
+2026-12-06 01:19:30.407 | INFO     | app.config.config:load_config:571 - load config from file: /home/bobby/projects/MoneyPrinterTurbo/config.toml
+2026-12-06 01:19:30.408 | INFO     | app.config.config:<module>:729 - MoneyPrinterTurbo v1.3.11
+2026-12-06 01:19:31 | INFO | "./cli.py:1904": run_cli - start CLI task: task_id=5edfd2f5-f968-4e0a-82f0-4edeba1b9ee2, stop_at=video
+2026-12-06 01:19:31 | INFO | "./app/services/task.py:1999": _run_pipeline - start task: 5edfd2f5-f968-4e0a-82f0-4edeba1b9ee2, stop_at: video
+2026-12-06 01:19:31 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=preparing, provider=, remote_id=, elapsed=0s
+2026-12-06 01:19:31 | INFO | "./app/utils/utils.py:243": check_ffmpeg_ready - ffmpeg check passed, using: /usr/bin/ffmpeg
+2026-12-06 01:19:31 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=script, provider=, remote_id=, elapsed=0s
+2026-12-06 01:19:31 | INFO | "./app/services/task.py:500": generate_script - 
+
+## generating video script
+2026-12-06 01:19:31 | INFO | "./app/services/llm.py:1028": generate_script - generating video script: subject=手工DIY复古桌面收纳盒教程, paragraph_number=3, has_custom_prompt=True, has_custom_system_prompt=False
+2026-12-06 01:19:31 | INFO | "./app/services/llm.py:380": _generate_response - llm provider: openai_chatgpt
+2026-12-06 01:19:41 | SUCCESS | "./app/services/llm.py:1101": generate_script - completed: 
+这个带分格的复古桌面收纳盒，能把散在桌上的笔、便签和回形针收得整整齐齐。牛皮纸配上手写小标签，看起来就像旧杂货铺里的小抽屉。准备一个闲置的鞋盒、几块硬纸板、一把剪刀、胶水和牛皮纸，再找一把尺子和一支笔。
+
+先拿掉鞋盒盖，用尺子量一下盒子内部的长、宽和深度。按盒子的内宽剪一块硬纸板做隔板，高度比盒口稍低一点。把隔板放进去试一试，留一个长格放笔，再用一块短隔板把剩下的空间分成两个小格。接着用牛皮纸包住盒子的外侧，多留一圈纸边，折进盒口和盒底粘牢。最后在隔板的底边和两端涂上胶水，放回刚才试好的位置，轻轻按住。
+
+等胶水干透，再剪几张牛皮纸小标签，写上笔、便签和小物，贴在对应格子的前面。最后分享一个实用小窍门：在放回形针的小格底部垫一张大小合适的硬卡纸，留一个小纸耳。清理的时候捏住纸耳把卡纸提出来，就不用费劲抠盒底的碎屑了。
+2026-12-06 01:19:41 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=terms, provider=, remote_id=, elapsed=0s
+2026-12-06 01:19:41 | INFO | "./app/services/task.py:533": generate_terms - 
+
+## generating video terms
+2026-12-06 01:19:41 | INFO | "./app/services/llm.py:1240": generate_terms - subject: 手工DIY复古桌面收纳盒教程, match_script_order: False
+2026-12-06 01:19:41 | INFO | "./app/services/llm.py:380": _generate_response - llm provider: openai_chatgpt
+2026-12-06 01:19:42 | SUCCESS | "./app/services/llm.py:1301": generate_terms - completed: 
+['DIY desk organizer', 'vintage desk organizer', 'cardboard desk organizer', 'shoebox desk organizer', 'compartment desk organizer']
+2026-12-06 01:19:42 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=audio, provider=, remote_id=, elapsed=0s
+2026-12-06 01:19:42 | INFO | "./app/services/task.py:796": generate_audio - 
+
+## generating audio
+2026-12-06 01:19:42 | INFO | "./app/services/task.py:830": generate_audio - no custom audio file provided, using TTS to generate audio.
+2026-12-06 01:19:42 | INFO | "./app/services/voice.py:1745": azure_tts_v1 - start, voice name: zh-CN-XiaoxiaoNeural, try: 1
+2026-12-06 01:19:51 | INFO | "./app/services/voice.py:1789": azure_tts_v1 - completed, output file: ./storage/tasks/5edfd2f5-f968-4e0a-82f0-4edeba1b9ee2/audio.mp3
+2026-12-06 01:19:51 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=subtitle, provider=, remote_id=, elapsed=0s
+2026-12-06 01:19:51 | INFO | "./app/services/task.py:887": generate_subtitle - 
+
+## generating subtitle
+2026-12-06 01:19:51 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=materials, provider=, remote_id=, elapsed=0s
+2026-12-06 01:19:51 | INFO | "./app/services/task.py:1043": get_video_materials - 
+
+## downloading videos from pexels
+2026-12-06 01:19:51 | INFO | "./app/services/material.py:440": search_videos_pexels - searching videos on pexels: term='DIY desk organizer'
+2026-12-06 01:19:55 | INFO | "./app/services/material_cache.py:478": cleanup_expired_material_search_cache - finished cleaning material search cache: deleted=21, failed=0
+2026-12-06 01:19:55 | INFO | "./app/services/material.py:3159": _search_terms_in_parallel - found 20 videos for 'DIY desk organizer'
+2026-12-06 01:19:55 | INFO | "./app/services/material.py:440": search_videos_pexels - searching videos on pexels: term='vintage desk organizer'
+2026-12-06 01:19:56 | INFO | "./app/services/material.py:3159": _search_terms_in_parallel - found 19 videos for 'vintage desk organizer'
+2026-12-06 01:19:56 | INFO | "./app/services/material.py:440": search_videos_pexels - searching videos on pexels: term='cardboard desk organizer'
+2026-12-06 01:19:57 | INFO | "./app/services/material.py:3159": _search_terms_in_parallel - found 20 videos for 'cardboard desk organizer'
+2026-12-06 01:19:57 | INFO | "./app/services/material.py:440": search_videos_pexels - searching videos on pexels: term='shoebox desk organizer'
+2026-12-06 01:19:58 | INFO | "./app/services/material.py:3159": _search_terms_in_parallel - found 20 videos for 'shoebox desk organizer'
+2026-12-06 01:19:58 | INFO | "./app/services/material.py:440": search_videos_pexels - searching videos on pexels: term='compartment desk organizer'
+2026-12-06 01:19:58 | INFO | "./app/services/material.py:3159": _search_terms_in_parallel - found 20 videos for 'compartment desk organizer'
+2026-12-06 01:19:58 | INFO | "./app/services/material.py:3740": download_videos - found total videos: 71, required duration: 98 seconds, found duration: 1139.0 seconds
+2026-12-06 01:19:58 | INFO | "./app/services/material.py:3773": download_videos - downloading pexels video: asset_id=7463987
+2026-12-06 01:19:58 | INFO | "./app/services/material.py:3773": download_videos - downloading pexels video: asset_id=32893125
+2026-12-06 01:19:58 | INFO | "./app/services/material.py:3773": download_videos - downloading pexels video: asset_id=9904046
+2026-12-06 01:19:58 | INFO | "./app/services/material.py:3773": download_videos - downloading pexels video: asset_id=6894295
+2026-12-06 01:19:58 | INFO | "./app/services/material.py:3773": download_videos - downloading pexels video: asset_id=9903005
+2026-12-06 01:19:58 | INFO | "./app/services/material.py:3773": download_videos - downloading pexels video: asset_id=7744394
+2026-12-06 01:19:58 | INFO | "./app/services/material.py:3773": download_videos - downloading pexels video: asset_id=7119463
+2026-12-06 01:19:58 | INFO | "./app/services/material.py:3773": download_videos - downloading pexels video: asset_id=32893131
+2026-12-06 01:19:58 | INFO | "./app/services/material.py:3773": download_videos - downloading pexels video: asset_id=28315382
+2026-12-06 01:19:58 | INFO | "./app/services/material.py:3773": download_videos - downloading pexels video: asset_id=6324531
+2026-12-06 01:19:58 | INFO | "./app/services/material.py:3773": download_videos - downloading pexels video: asset_id=6342196
+2026-12-06 01:19:58 | INFO | "./app/services/material.py:3773": download_videos - downloading pexels video: asset_id=6177723
+2026-12-06 01:19:58 | INFO | "./app/services/material.py:3773": download_videos - downloading pexels video: asset_id=8869988
+2026-12-06 01:19:58 | INFO | "./app/services/material.py:3773": download_videos - downloading pexels video: asset_id=36511136
+2026-12-06 01:19:58 | INFO | "./app/services/material.py:3773": download_videos - downloading pexels video: asset_id=34393392
+2026-12-06 01:19:58 | INFO | "./app/services/material.py:3773": download_videos - downloading pexels video: asset_id=6800082
+2026-12-06 01:19:58 | INFO | "./app/services/material.py:3773": download_videos - downloading pexels video: asset_id=6177024
+2026-12-06 01:19:58 | INFO | "./app/services/material.py:3773": download_videos - downloading pexels video: asset_id=7744232
+2026-12-06 01:19:58 | INFO | "./app/services/material.py:3773": download_videos - downloading pexels video: asset_id=12909005
+2026-12-06 01:19:58 | INFO | "./app/services/material.py:3773": download_videos - downloading pexels video: asset_id=7010300
+2026-12-06 01:19:58 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=downloading, provider=, remote_id=, elapsed=7s
+2026-12-06 01:19:59 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=verifying, provider=, remote_id=, elapsed=8s
+2026-12-06 01:20:00 | INFO | "./app/services/material.py:3217": _report_material_downloaded - downloaded material 1/20: vid-43c5ee7fd9492fcb7b5de09f1a9481aa.mp4 (5.0 MB)
+2026-12-06 01:20:00 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=downloading, provider=, remote_id=, elapsed=9s
+2026-12-06 01:20:01 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=verifying, provider=, remote_id=, elapsed=10s
+2026-12-06 01:20:02 | INFO | "./app/services/material.py:3217": _report_material_downloaded - downloaded material 2/20: vid-ecb88c94a034ce5e2c8738ff9cdec218.mp4 (4.9 MB)
+2026-12-06 01:20:02 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=downloading, provider=, remote_id=, elapsed=11s
+2026-12-06 01:20:04 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=verifying, provider=, remote_id=, elapsed=12s
+2026-12-06 01:20:04 | INFO | "./app/services/material.py:3217": _report_material_downloaded - downloaded material 3/20: vid-35124fa639ebcbc055fe52497d1da270.mp4 (8.3 MB)
+2026-12-06 01:20:04 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=downloading, provider=, remote_id=, elapsed=13s
+2026-12-06 01:20:06 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=verifying, provider=, remote_id=, elapsed=14s
+2026-12-06 01:20:06 | INFO | "./app/services/material.py:3217": _report_material_downloaded - downloaded material 4/20: vid-3d744ad17c233327303761baff9ecffe.mp4 (5.1 MB)
+2026-12-06 01:20:06 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=downloading, provider=, remote_id=, elapsed=15s
+2026-12-06 01:20:08 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=verifying, provider=, remote_id=, elapsed=16s
+2026-12-06 01:20:09 | INFO | "./app/services/material.py:3217": _report_material_downloaded - downloaded material 5/20: vid-e268e6d8ae74fcdec123cbf13af0bee0.mp4 (6.4 MB)
+2026-12-06 01:20:09 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=downloading, provider=, remote_id=, elapsed=17s
+2026-12-06 01:20:10 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=verifying, provider=, remote_id=, elapsed=18s
+2026-12-06 01:20:10 | INFO | "./app/services/material.py:3217": _report_material_downloaded - downloaded material 6/20: vid-dbb2f6ca0ed2ce6c9fc184fc4c285c05.mp4 (3.6 MB)
+2026-12-06 01:20:10 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=downloading, provider=, remote_id=, elapsed=19s
+2026-12-06 01:20:12 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=verifying, provider=, remote_id=, elapsed=20s
+2026-12-06 01:20:12 | INFO | "./app/services/material.py:3217": _report_material_downloaded - downloaded material 7/20: vid-85023971a6cdd9907bf963e1171c236e.mp4 (4.2 MB)
+2026-12-06 01:20:12 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=downloading, provider=, remote_id=, elapsed=21s
+2026-12-06 01:20:13 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=verifying, provider=, remote_id=, elapsed=22s
+2026-12-06 01:20:14 | INFO | "./app/services/material.py:3217": _report_material_downloaded - downloaded material 8/20: vid-f0e349c245c96aef2eeb504e9231625e.mp4 (6.4 MB)
+2026-12-06 01:20:14 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=downloading, provider=, remote_id=, elapsed=23s
+2026-12-06 01:20:17 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=verifying, provider=, remote_id=, elapsed=26s
+2026-12-06 01:20:18 | INFO | "./app/services/material.py:3217": _report_material_downloaded - downloaded material 9/20: vid-f34802efab489a6f1fcc0e806948dde1.mp4 (23.3 MB)
+2026-12-06 01:20:18 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=downloading, provider=, remote_id=, elapsed=27s
+2026-12-06 01:20:20 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=verifying, provider=, remote_id=, elapsed=28s
+2026-12-06 01:20:20 | INFO | "./app/services/material.py:3217": _report_material_downloaded - downloaded material 10/20: vid-b201a0e1fb62007def5c0ff2e6d6f180.mp4 (1.3 MB)
+2026-12-06 01:20:20 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=downloading, provider=, remote_id=, elapsed=28s
+2026-12-06 01:20:22 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=verifying, provider=, remote_id=, elapsed=30s
+2026-12-06 01:20:22 | INFO | "./app/services/material.py:3217": _report_material_downloaded - downloaded material 11/20: vid-592a6db717e41284a7da858aa3bcf741.mp4 (7.0 MB)
+2026-12-06 01:20:22 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=downloading, provider=, remote_id=, elapsed=31s
+2026-12-06 01:20:23 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=verifying, provider=, remote_id=, elapsed=32s
+2026-12-06 01:20:24 | INFO | "./app/services/material.py:3217": _report_material_downloaded - downloaded material 12/20: vid-0696e1c0e4d79a6928e89d985760cb76.mp4 (4.6 MB)
+2026-12-06 01:20:24 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=downloading, provider=, remote_id=, elapsed=32s
+2026-12-06 01:20:25 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=verifying, provider=, remote_id=, elapsed=34s
+2026-12-06 01:20:26 | INFO | "./app/services/material.py:3217": _report_material_downloaded - downloaded material 13/20: vid-3fd5ea9898f5d7226b2ecd1d76f761f5.mp4 (3.7 MB)
+2026-12-06 01:20:26 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=downloading, provider=, remote_id=, elapsed=34s
+2026-12-06 01:20:26 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=verifying, provider=, remote_id=, elapsed=35s
+2026-12-06 01:20:27 | INFO | "./app/services/material.py:3217": _report_material_downloaded - downloaded material 14/20: vid-063f4315731bfbd102fbae0bd3ab3ebd.mp4 (1.9 MB)
+2026-12-06 01:20:27 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=downloading, provider=, remote_id=, elapsed=35s
+2026-12-06 01:20:27 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=verifying, provider=, remote_id=, elapsed=36s
+2026-12-06 01:20:28 | INFO | "./app/services/material.py:3217": _report_material_downloaded - downloaded material 15/20: vid-94994546188573521c3b1ce147a5519a.mp4 (3.2 MB)
+2026-12-06 01:20:28 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=downloading, provider=, remote_id=, elapsed=36s
+2026-12-06 01:20:28 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=verifying, provider=, remote_id=, elapsed=37s
+2026-12-06 01:20:29 | INFO | "./app/services/material.py:3217": _report_material_downloaded - downloaded material 16/20: vid-2bf3e152a0eca101dcb193808fa3f4ec.mp4 (4.6 MB)
+2026-12-06 01:20:29 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=downloading, provider=, remote_id=, elapsed=38s
+2026-12-06 01:20:32 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=verifying, provider=, remote_id=, elapsed=41s
+2026-12-06 01:20:33 | INFO | "./app/services/material.py:3217": _report_material_downloaded - downloaded material 17/20: vid-99f7aa90ad6f2daf4920bf8971a05e81.mp4 (4.2 MB)
+2026-12-06 01:20:33 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=downloading, provider=, remote_id=, elapsed=41s
+2026-12-06 01:20:34 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=verifying, provider=, remote_id=, elapsed=42s
+2026-12-06 01:20:34 | INFO | "./app/services/material.py:3217": _report_material_downloaded - downloaded material 18/20: vid-96bf8ffb638352dfa3a41b322562e2a0.mp4 (2.9 MB)
+2026-12-06 01:20:34 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=downloading, provider=, remote_id=, elapsed=43s
+2026-12-06 01:20:36 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=verifying, provider=, remote_id=, elapsed=44s
+2026-12-06 01:20:36 | INFO | "./app/services/material.py:3217": _report_material_downloaded - downloaded material 19/20: vid-a47af653da93fde02357ef96f01d600b.mp4 (4.9 MB)
+2026-12-06 01:20:36 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=downloading, provider=, remote_id=, elapsed=45s
+2026-12-06 01:20:37 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=verifying, provider=, remote_id=, elapsed=46s
+2026-12-06 01:20:38 | INFO | "./app/services/material.py:3217": _report_material_downloaded - downloaded material 20/20: vid-0f776e5aeb44db7c55669337f6a25e56.mp4 (4.9 MB)
+2026-12-06 01:20:38 | INFO | "./app/services/material.py:3788": download_videos - video saved: ./storage/cache_videos/vid-43c5ee7fd9492fcb7b5de09f1a9481aa.mp4
+2026-12-06 01:20:38 | INFO | "./app/services/material.py:3788": download_videos - video saved: ./storage/cache_videos/vid-ecb88c94a034ce5e2c8738ff9cdec218.mp4
+2026-12-06 01:20:38 | INFO | "./app/services/material.py:3788": download_videos - video saved: ./storage/cache_videos/vid-35124fa639ebcbc055fe52497d1da270.mp4
+2026-12-06 01:20:38 | INFO | "./app/services/material.py:3788": download_videos - video saved: ./storage/cache_videos/vid-3d744ad17c233327303761baff9ecffe.mp4
+2026-12-06 01:20:38 | INFO | "./app/services/material.py:3788": download_videos - video saved: ./storage/cache_videos/vid-e268e6d8ae74fcdec123cbf13af0bee0.mp4
+2026-12-06 01:20:38 | INFO | "./app/services/material.py:3788": download_videos - video saved: ./storage/cache_videos/vid-dbb2f6ca0ed2ce6c9fc184fc4c285c05.mp4
+2026-12-06 01:20:38 | INFO | "./app/services/material.py:3788": download_videos - video saved: ./storage/cache_videos/vid-85023971a6cdd9907bf963e1171c236e.mp4
+2026-12-06 01:20:38 | INFO | "./app/services/material.py:3788": download_videos - video saved: ./storage/cache_videos/vid-f0e349c245c96aef2eeb504e9231625e.mp4
+2026-12-06 01:20:38 | INFO | "./app/services/material.py:3788": download_videos - video saved: ./storage/cache_videos/vid-f34802efab489a6f1fcc0e806948dde1.mp4
+2026-12-06 01:20:38 | INFO | "./app/services/material.py:3788": download_videos - video saved: ./storage/cache_videos/vid-b201a0e1fb62007def5c0ff2e6d6f180.mp4
+2026-12-06 01:20:38 | INFO | "./app/services/material.py:3788": download_videos - video saved: ./storage/cache_videos/vid-592a6db717e41284a7da858aa3bcf741.mp4
+2026-12-06 01:20:38 | INFO | "./app/services/material.py:3788": download_videos - video saved: ./storage/cache_videos/vid-0696e1c0e4d79a6928e89d985760cb76.mp4
+2026-12-06 01:20:38 | INFO | "./app/services/material.py:3788": download_videos - video saved: ./storage/cache_videos/vid-3fd5ea9898f5d7226b2ecd1d76f761f5.mp4
+2026-12-06 01:20:38 | INFO | "./app/services/material.py:3788": download_videos - video saved: ./storage/cache_videos/vid-063f4315731bfbd102fbae0bd3ab3ebd.mp4
+2026-12-06 01:20:38 | INFO | "./app/services/material.py:3788": download_videos - video saved: ./storage/cache_videos/vid-94994546188573521c3b1ce147a5519a.mp4
+2026-12-06 01:20:38 | INFO | "./app/services/material.py:3788": download_videos - video saved: ./storage/cache_videos/vid-2bf3e152a0eca101dcb193808fa3f4ec.mp4
+2026-12-06 01:20:38 | INFO | "./app/services/material.py:3788": download_videos - video saved: ./storage/cache_videos/vid-99f7aa90ad6f2daf4920bf8971a05e81.mp4
+2026-12-06 01:20:38 | INFO | "./app/services/material.py:3788": download_videos - video saved: ./storage/cache_videos/vid-96bf8ffb638352dfa3a41b322562e2a0.mp4
+2026-12-06 01:20:38 | INFO | "./app/services/material.py:3788": download_videos - video saved: ./storage/cache_videos/vid-a47af653da93fde02357ef96f01d600b.mp4
+2026-12-06 01:20:38 | INFO | "./app/services/material.py:3788": download_videos - video saved: ./storage/cache_videos/vid-0f776e5aeb44db7c55669337f6a25e56.mp4
+2026-12-06 01:20:38 | INFO | "./app/services/material.py:3805": download_videos - total duration of downloaded videos: 100.0 seconds, skip downloading more
+2026-12-06 01:20:38 | SUCCESS | "./app/services/material.py:3815": download_videos - downloaded 20 videos
+2026-12-06 01:20:38 | INFO | "./app/services/material.py:211": _persist_material_sources - saved material source records: task_id=5edfd2f5-f968-4e0a-82f0-4edeba1b9ee2, count=20
+2026-12-06 01:20:38 | INFO | "./app/services/generation_progress.py:45": publish - generation activity: phase=rendering, provider=, remote_id=, elapsed=0s
+2026-12-06 01:20:38 | INFO | "./app/services/task.py:1401": generate_final_videos - 
+
+## combining video: 1 => ./storage/tasks/5edfd2f5-f968-4e0a-82f0-4edeba1b9ee2/combined-1.mp4
+2026-12-06 01:20:38 | INFO | "./app/services/video.py:1307": combine_videos - audio duration: 97.22 seconds
+2026-12-06 01:20:38 | INFO | "./app/services/video.py:1308": combine_videos - maximum clip duration: 5 seconds
+2026-12-06 01:20:38 | INFO | "./app/services/video.py:1321": combine_videos - required video duration: 97.32 seconds (audio duration + 0.10s safety margin)
+2026-12-06 01:20:38 | INFO | "./app/services/video.py:1332": combine_videos - clip playback speed: 0.85x
+2026-12-06 01:20:43 | INFO | "./app/services/video.py:303": _prioritize_unique_source_clips - prioritized unique video materials, sources: 20, primary clips: 20, fallback clips: 46
+2026-12-06 01:20:43 | DEBUG | "./app/services/video.py:1435": combine_videos - total subclipped items: 66
+2026-12-06 01:20:43 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 1: 1080x2048, source: vid-35124fa639ebcbc055fe52497d1da270.mp4
+2026-12-06 01:20:43 | DEBUG | "./app/services/video.py:1465": process_one_clip - resizing clip, source: 1080x2048, ratio: 0.53, target: 1080x1920, ratio: 0.56, fit_mode: cover
+2026-12-06 01:20:47 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 2: 1080x2048, source: vid-3fd5ea9898f5d7226b2ecd1d76f761f5.mp4
+2026-12-06 01:20:47 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 1: 5.0 of 97.3s covered
+2026-12-06 01:20:47 | DEBUG | "./app/services/video.py:1465": process_one_clip - resizing clip, source: 1080x2048, ratio: 0.53, target: 1080x1920, ratio: 0.56, fit_mode: cover
+2026-12-06 01:20:50 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 3: 1080x1920, source: vid-2bf3e152a0eca101dcb193808fa3f4ec.mp4
+2026-12-06 01:20:50 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 2: 10.0 of 97.3s covered
+2026-12-06 01:20:53 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 4: 720x1280, source: vid-b201a0e1fb62007def5c0ff2e6d6f180.mp4
+2026-12-06 01:20:53 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 3: 15.0 of 97.3s covered
+2026-12-06 01:20:53 | DEBUG | "./app/services/video.py:1465": process_one_clip - resizing clip, source: 720x1280, ratio: 0.56, target: 1080x1920, ratio: 0.56, fit_mode: cover
+2026-12-06 01:21:00 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 5: 1080x1920, source: vid-3d744ad17c233327303761baff9ecffe.mp4
+2026-12-06 01:21:00 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 4: 20.0 of 97.3s covered
+2026-12-06 01:21:02 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 6: 1080x1920, source: vid-94994546188573521c3b1ce147a5519a.mp4
+2026-12-06 01:21:02 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 5: 25.0 of 97.3s covered
+2026-12-06 01:21:05 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 7: 1080x1920, source: vid-ecb88c94a034ce5e2c8738ff9cdec218.mp4
+2026-12-06 01:21:05 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 6: 30.0 of 97.3s covered
+2026-12-06 01:21:08 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 8: 1080x1920, source: vid-f0e349c245c96aef2eeb504e9231625e.mp4
+2026-12-06 01:21:08 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 7: 35.0 of 97.3s covered
+2026-12-06 01:21:11 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 9: 1080x2048, source: vid-99f7aa90ad6f2daf4920bf8971a05e81.mp4
+2026-12-06 01:21:11 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 8: 40.0 of 97.3s covered
+2026-12-06 01:21:11 | DEBUG | "./app/services/video.py:1465": process_one_clip - resizing clip, source: 1080x2048, ratio: 0.53, target: 1080x1920, ratio: 0.56, fit_mode: cover
+2026-12-06 01:21:15 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 10: 1080x1920, source: vid-592a6db717e41284a7da858aa3bcf741.mp4
+2026-12-06 01:21:15 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 9: 45.0 of 97.3s covered
+2026-12-06 01:21:17 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 11: 1080x1920, source: vid-063f4315731bfbd102fbae0bd3ab3ebd.mp4
+2026-12-06 01:21:17 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 10: 50.0 of 97.3s covered
+2026-12-06 01:21:20 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 12: 1080x2048, source: vid-dbb2f6ca0ed2ce6c9fc184fc4c285c05.mp4
+2026-12-06 01:21:20 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 11: 55.0 of 97.3s covered
+2026-12-06 01:21:20 | DEBUG | "./app/services/video.py:1465": process_one_clip - resizing clip, source: 1080x2048, ratio: 0.53, target: 1080x1920, ratio: 0.56, fit_mode: cover
+2026-12-06 01:21:24 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 13: 1080x2048, source: vid-96bf8ffb638352dfa3a41b322562e2a0.mp4
+2026-12-06 01:21:24 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 12: 60.0 of 97.3s covered
+2026-12-06 01:21:24 | DEBUG | "./app/services/video.py:1465": process_one_clip - resizing clip, source: 1080x2048, ratio: 0.53, target: 1080x1920, ratio: 0.56, fit_mode: cover
+2026-12-06 01:21:28 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 14: 1080x1920, source: vid-0696e1c0e4d79a6928e89d985760cb76.mp4
+2026-12-06 01:21:28 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 13: 65.0 of 97.3s covered
+2026-12-06 01:21:30 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 15: 1080x1920, source: vid-85023971a6cdd9907bf963e1171c236e.mp4
+2026-12-06 01:21:30 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 14: 70.0 of 97.3s covered
+2026-12-06 01:21:33 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 16: 1080x1920, source: vid-0f776e5aeb44db7c55669337f6a25e56.mp4
+2026-12-06 01:21:33 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 15: 75.0 of 97.3s covered
+2026-12-06 01:21:35 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 17: 1080x2048, source: vid-e268e6d8ae74fcdec123cbf13af0bee0.mp4
+2026-12-06 01:21:35 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 16: 80.0 of 97.3s covered
+2026-12-06 01:21:36 | DEBUG | "./app/services/video.py:1465": process_one_clip - resizing clip, source: 1080x2048, ratio: 0.53, target: 1080x1920, ratio: 0.56, fit_mode: cover
+2026-12-06 01:21:39 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 18: 1080x1920, source: vid-f34802efab489a6f1fcc0e806948dde1.mp4
+2026-12-06 01:21:39 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 17: 85.0 of 97.3s covered
+2026-12-06 01:21:43 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 19: 1080x1920, source: vid-a47af653da93fde02357ef96f01d600b.mp4
+2026-12-06 01:21:43 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 18: 90.0 of 97.3s covered
+2026-12-06 01:21:45 | DEBUG | "./app/services/video.py:1445": process_one_clip - processing clip 20: 1080x1920, source: vid-43c5ee7fd9492fcb7b5de09f1a9481aa.mp4
+2026-12-06 01:21:45 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 19: 95.0 of 97.3s covered
+2026-12-06 01:21:48 | INFO | "./app/services/video.py:1641": combine_videos - processed clip 20: 100.0 of 97.3s covered
+2026-12-06 01:21:48 | INFO | "./app/services/video.py:1669": combine_videos - starting clip merging process
+2026-12-06 01:21:48 | INFO | "./app/services/video.py:1677": combine_videos - concatenating 20 clips with ffmpeg
+2026-12-06 01:22:18 | INFO | "./app/services/video.py:596": log_heartbeat - ffmpeg concat still running: elapsed=30s, output size: 8.00 MB
+2026-12-06 01:22:48 | INFO | "./app/services/video.py:596": log_heartbeat - ffmpeg concat still running: elapsed=60s, output size: 15.50 MB
+2026-12-06 01:23:15 | INFO | "./app/services/video.py:1699": combine_videos - video combining completed
+2026-12-06 01:23:15 | INFO | "./app/services/task.py:1496": generate_final_videos - 
+
+## generating video: 1 => ./storage/tasks/5edfd2f5-f968-4e0a-82f0-4edeba1b9ee2/final-1.mp4
+2026-12-06 01:23:15 | INFO | "./app/services/video.py:2034": generate_video - generating video: 1080 x 1920
+2026-12-06 01:23:15 | INFO | "./app/services/video.py:2035": generate_video -   ① video: ./storage/tasks/5edfd2f5-f968-4e0a-82f0-4edeba1b9ee2/combined-1.mp4
+2026-12-06 01:23:15 | INFO | "./app/services/video.py:2036": generate_video -   ② audio: ./storage/tasks/5edfd2f5-f968-4e0a-82f0-4edeba1b9ee2/audio.mp3
+2026-12-06 01:23:15 | INFO | "./app/services/video.py:2037": generate_video -   ③ subtitle: 
+2026-12-06 01:23:15 | INFO | "./app/services/video.py:2038": generate_video -   ④ output: ./storage/tasks/5edfd2f5-f968-4e0a-82f0-4edeba1b9ee2/final-1.mp4
+2026-12-06 01:23:45 | INFO | "./app/services/video.py:546": log_heartbeat - final video render still running: elapsed=30s
+2026-12-06 01:24:15 | INFO | "./app/services/video.py:546": log_heartbeat - final video render still running: elapsed=60s
+2026-12-06 01:24:45 | INFO | "./app/services/video.py:546": log_heartbeat - final video render still running: elapsed=90s
+2026-12-06 01:24:48 | SUCCESS | "./app/services/task.py:2496": _run_pipeline - task 5edfd2f5-f968-4e0a-82f0-4edeba1b9ee2 finished, generated 1 videos.
+{"task_id": "5edfd2f5-f968-4e0a-82f0-4edeba1b9ee2", "result": {"videos": ["/home/bobby/projects/MoneyPrinterTurbo/storage/tasks/5edfd2f5-f968-4e0a-82f0-4edeba1b9ee2/final-1.mp4"], "combined_videos": ["/home/bobby/projects/MoneyPrinterTurbo/storage/tasks/5edfd2f5-f968-4e0a-82f0-4edeba1b9ee2/combined-1.mp4"], "script": "这个带分格的复古桌面收纳盒，能把散在桌上的笔、便签和回形针收得整整齐齐。牛皮纸配上手写小标签，看起来就像旧杂货铺里的小抽屉。准备一个闲置的鞋盒、几块硬纸板、一把剪刀、胶水和牛皮纸，再找一把尺子和一支笔。\n\n先拿掉鞋盒盖，用尺子量一下盒子内部的长、宽和深度。按盒子的内宽剪一块硬纸板做隔板，高度比盒口稍低一点。把隔板放进去试一试，留一个长格放笔，再用一块短隔板把剩下的空间分成两个小格。接着用牛皮纸包住盒子的外侧，多留一圈纸边，折进盒口和盒底粘牢。最后在隔板的底边和两端涂上胶水，放回刚才试好的位置，轻轻按住。\n\n等胶水干透，再剪几张牛皮纸小标签，写上笔、便签和小物，贴在对应格子的前面。最后分享一个实用小窍门：在放回形针的小格底部垫一张大小合适的硬卡纸，留一个小纸耳。清理的时候捏住纸耳把卡纸提出来，就不用费劲抠盒底的碎屑了。", "terms": ["DIY desk organizer", "vintage desk organizer", "cardboard desk organizer", "shoebox desk organizer", "compartment desk organizer"], "audio_file": "/home/bobby/projects/MoneyPrinterTurbo/storage/tasks/5edfd2f5-f968-4e0a-82f0-4edeba1b9ee2/audio.mp3", "audio_duration": 98, "subtitle_path": "", "materials": ["/home/bobby/projects/MoneyPrinterTurbo/storage/cache_videos/vid-43c5ee7fd9492fcb7b5de09f1a9481aa.mp4", "/home/bobby/projects/MoneyPrinterTurbo/storage/cache_videos/vid-ecb88c94a034ce5e2c8738ff9cdec218.mp4", "/home/bobby/projects/MoneyPrinterTurbo/storage/cache_videos/vid-35124fa639ebcbc055fe52497d1da270.mp4", "/home/bobby/projects/MoneyPrinterTurbo/storage/cache_videos/vid-3d744ad17c233327303761baff9ecffe.mp4", "/home/bobby/projects/MoneyPrinterTurbo/storage/cache_videos/vid-e268e6d8ae74fcdec123cbf13af0bee0.mp4", "/home/bobby/projects/MoneyPrinterTurbo/storage/cache_videos/vid-dbb2f6ca0ed2ce6c9fc184fc4c285c05.mp4", "/home/bobby/projects/MoneyPrinterTurbo/storage/cache_videos/vid-85023971a6cdd9907bf963e1171c236e.mp4", "/home/bobby/projects/MoneyPrinterTurbo/storage/cache_videos/vid-f0e349c245c96aef2eeb504e9231625e.mp4", "/home/bobby/projects/MoneyPrinterTurbo/storage/cache_videos/vid-f34802efab489a6f1fcc0e806948dde1.mp4", "/home/bobby/projects/MoneyPrinterTurbo/storage/cache_videos/vid-b201a0e1fb62007def5c0ff2e6d6f180.mp4", "/home/bobby/projects/MoneyPrinterTurbo/storage/cache_videos/vid-592a6db717e41284a7da858aa3bcf741.mp4", "/home/bobby/projects/MoneyPrinterTurbo/storage/cache_videos/vid-0696e1c0e4d79a6928e89d985760cb76.mp4", "/home/bobby/projects/MoneyPrinterTurbo/storage/cache_videos/vid-3fd5ea9898f5d7226b2ecd1d76f761f5.mp4", "/home/bobby/projects/MoneyPrinterTurbo/storage/cache_videos/vid-063f4315731bfbd102fbae0bd3ab3ebd.mp4", "/home/bobby/projects/MoneyPrinterTurbo/storage/cache_videos/vid-94994546188573521c3b1ce147a5519a.mp4", "/home/bobby/projects/MoneyPrinterTurbo/storage/cache_videos/vid-2bf3e152a0eca101dcb193808fa3f4ec.mp4", "/home/bobby/projects/MoneyPrinterTurbo/storage/cache_videos/vid-99f7aa90ad6f2daf4920bf8971a05e81.mp4", "/home/bobby/projects/MoneyPrinterTurbo/storage/cache_videos/vid-96bf8ffb638352dfa3a41b322562e2a0.mp4", "/home/bobby/projects/MoneyPrinterTurbo/storage/cache_videos/vid-a47af653da93fde02357ef96f01d600b.mp4", "/home/bobby/projects/MoneyPrinterTurbo/storage/cache_videos/vid-0f776e5aeb44db7c55669337f6a25e56.mp4"], "cross_post_state": null, "cross_post_results": null, "cross_post_error": null, "cross_post_owner": null, "warnings": null, "twelvelabs_review": null}}
